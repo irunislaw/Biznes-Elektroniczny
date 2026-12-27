@@ -1,14 +1,22 @@
 #!/bin/bash
-# Baza sklepu. Uruchamiane w kontenerze db przez skrypty z deploy/scripts/:
-#   wczytaj  wczytuje /opt/dane/sklep.sql.gz, jeśli w bazie nie ma jeszcze tej wersji zrzutu (make init)
+# Baza sklepu. Uruchamiane przez skrypty z deploy/scripts/ w kontenerze db albo w kontenerze sklepu:
+#   wczytaj  wczytuje /opt/dane/sklep.sql.gz, jeśli w bazie nie ma jeszcze tej wersji zrzutu (make init);
+#            na serwerze z DB_SERVER tylko do pustej bazy
 #   zrzut    zapisuje bazę bez sekretów i danych osobowych do /tmp/sklep.sql.gz (make zrzut)
 #   oznacz   zapisuje w bazie, że jest w niej wersja danych z /opt/dane/sklep.sql.gz
 #   kopia    zapisuje pełną bazę, z klientami i zamówieniami, do /tmp/kopia.sql.gz (make backup)
 #   odtworz  zastępuje bazę kopią ze standardowego wejścia (make restore)
+#   sql      wykonuje zapytania ze standardowego wejścia, opcje idą do klienta bazy, np. sql -t (make sprawdz)
+#
+# Z którą bazą się łączy:
+#   bez DB_SERVER  baza w tym samym kontenerze, jako root (kontener db z deploy/compose.yaml)
+#   z DB_SERVER    dowolny serwer MySQL lub MariaDB, zwykłym użytkownikiem: DB_SERVER, DB_PORT (domyślnie 3306),
+#                  DB_NAME, DB_USER, hasło z /run/secrets/db_password, a gdy nie ma tego pliku, z DB_PASSWD
 set -euo pipefail
 
 ZRZUT=/opt/dane/sklep.sql.gz
-KOPIA=/tmp/kopia.sql.gz
+KOPIA=${KOPIA:-/tmp/kopia.sql.gz}
+HASLO=${DB_PASSWORD_FILE:-/run/secrets/db_password}
 # Suma SHA-256 wczytanego zrzutu. Dzięki niej drugie make init nie nadpisuje bazy (np. kont z testów),
 # a po zmianie sklep.sql.gz w repozytorium wczytuje nową wersję.
 ZNACZNIK=PROJEKT_ZRZUT_SHA256
@@ -36,9 +44,43 @@ BEZ_DANYCH="
 # Potem sesje, dane klientów, koszyki, zamówienia, logi, statystyki odwiedzin i pamięć podręczna.
 # Klientów, adresy i administratora czyści SQL w zrzut(), bo części wierszy trzeba w nich zostawić.
 
-export MYSQL_PWD="$MARIADB_ROOT_PASSWORD"
-sql() { mariadb -uroot "$@"; }
-zrzuc() { mariadb-dump -uroot --single-transaction "$@"; }
+if [ -n "${DB_SERVER:-}" ]; then
+    BAZA=${DB_NAME:?brak zmiennej DB_NAME}
+    POLACZENIE=(-h "$DB_SERVER" -P "${DB_PORT:-3306}" -u "${DB_USER:?brak zmiennej DB_USER}")
+    if [ -f "$HASLO" ]; then
+        MYSQL_PWD=$(tr -d '\r\n' < "$HASLO")
+    else
+        MYSQL_PWD=${DB_PASSWD:?brak pliku $HASLO i zmiennej DB_PASSWD}
+    fi
+else
+    BAZA=$MARIADB_DATABASE
+    POLACZENIE=(-u root)
+    MYSQL_PWD=$MARIADB_ROOT_PASSWORD
+fi
+export MYSQL_PWD
+
+# Obraz MariaDB i Debian mają programy mariadb i mariadb-dump, a obraz MySQL ma mysql i mysqldump.
+# --no-tablespaces: bez tego zrzut wymaga uprawnienia PROCESS, którego zwykły użytkownik nie ma.
+if command -v mariadb >/dev/null; then
+    KLIENT=(mariadb)
+    ZRZUCANIE=(mariadb-dump --no-tablespaces)
+elif command -v mysql >/dev/null; then
+    KLIENT=(mysql)
+    ZRZUCANIE=(mysqldump --no-tablespaces --set-gtid-purged=OFF --column-statistics=0)
+else
+    echo "BLAD: w kontenerze nie ma klienta bazy (mariadb albo mysql)" >&2
+    exit 1
+fi
+
+sql() { "${KLIENT[@]}" "${POLACZENIE[@]}" --default-character-set=utf8mb4 "$@"; }
+zrzuc() { "${ZRZUCANIE[@]}" "${POLACZENIE[@]}" --default-character-set=utf8mb4 --single-transaction "$@"; }
+
+# Baza na serwerze (DB_SERVER) może mieć zamówienia i klientów, więc nie wolno jej zastąpić zrzutem
+na_serwerze() { [ -n "${DB_SERVER:-}" ]; }
+
+liczba_tabel() {
+    sql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$BAZA'"
+}
 
 suma_zrzutu() {
     sha256sum "$ZRZUT" | cut -d' ' -f1
@@ -46,7 +88,7 @@ suma_zrzutu() {
 
 # Suma zrzutu z repozytorium, z którego pochodzą dane w bazie (pusta, gdy bazy jeszcze nie ma)
 wczytany_zrzut() {
-    sql -N "$MARIADB_DATABASE" -e "SELECT value FROM ps_configuration WHERE name = '$ZNACZNIK'" 2>/dev/null || true
+    sql -N "$BAZA" -e "SELECT value FROM ps_configuration WHERE name = '$ZNACZNIK'" 2>/dev/null || true
 }
 
 # Ostatni wiersz, który mariadb-dump pisze po udanym zrzucie. Bez niego przerwany zrzut
@@ -60,23 +102,41 @@ wczytaj_plik() {
         echo "BLAD: $(basename "$1") jest uszkodzony albo niepełny" >&2
         exit 1
     fi
-    gunzip -c "$1" | sql "$MARIADB_DATABASE"
+    # Pierwszy wiersz zrzutu z MariaDB ("enable the sandbox mode") część klientów MySQL uznaje za błąd
+    gunzip -c "$1" | sed '1{/enable the sandbox mode/d}' | sql "$BAZA"
 }
 
 oznacz() {
     local suma=${1:-$(suma_zrzutu)}
-    sql "$MARIADB_DATABASE" -e "
+    sql "$BAZA" -e "
         DELETE FROM ps_configuration WHERE name = '$ZNACZNIK';
         INSERT INTO ps_configuration (name, value, date_add, date_upd) VALUES ('$ZNACZNIK', '$suma', NOW(), NOW());"
 }
 
 wczytaj() {
-    local suma
+    local suma stara tabele
     suma=$(suma_zrzutu)
+    stara=$(wczytany_zrzut)
 
-    if [ "$(wczytany_zrzut)" = "$suma" ]; then
-        echo "Baza: ta wersja zrzutu jest już wczytana"
+    if [ "$stara" = "$suma" ]; then
+        echo "Baza: ma już dane, ta wersja zrzutu jest wczytana. Nic nie zmieniam."
         return
+    fi
+
+    if na_serwerze; then
+        tabele=$(liczba_tabel)
+        if [ "$tabele" != 0 ] && [ -n "$stara" ]; then
+            echo "Baza: ma już dane z innej wersji zrzutu ($tabele tabel). Nic nie zmieniam, żeby nie skasować zamówień i klientów."
+            return
+        fi
+        # Znacznik wersji powstaje na końcu wczytywania, więc jego brak to przerwane wczytywanie albo inny sklep
+        if [ "$tabele" != 0 ]; then
+            echo "BLAD: w bazie $BAZA jest $tabele tabel, ale nie ma śladu po pełnym wczytaniu zrzutu. Nic nie zmieniam." >&2
+            echo "To przerwane wczytywanie albo inny sklep. Zrzut wczytuje się tylko do pustej bazy." >&2
+            exit 1
+        fi
+        # Takie samo domyślne kodowanie jak w MariaDB z etapu 1. MySQL 8 ma inne (utf8mb4_0900_ai_ci).
+        sql -e "ALTER DATABASE \`$BAZA\` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci"
     fi
 
     echo "Baza: wczytuję zrzut $(basename "$ZRZUT") ($(du -h "$ZRZUT" | cut -f1))..."
@@ -86,8 +146,13 @@ wczytaj() {
 }
 
 zrzut() {
-    local zrodlo=$MARIADB_DATABASE tymczasowa=zrzut_tmp wyjscie=/tmp/sklep.sql.gz wzorce=/tmp/zrzut_wzorce
+    local zrodlo=$BAZA tymczasowa=zrzut_tmp wyjscie=/tmp/sklep.sql.gz wzorce=/tmp/zrzut_wzorce
     local pomin=() tabela
+
+    if na_serwerze; then
+        echo "BLAD: zrzut do repozytorium robimy tylko z lokalnego sklepu (make zrzut). Kopię bazy z serwera zapisuje: kopia" >&2
+        exit 1
+    fi
 
     for tabela in $BEZ_DANYCH; do
         pomin+=("--ignore-table-data=$zrodlo.ps_$tabela")
@@ -155,9 +220,8 @@ SQL
 
 # Cała baza, bez pomijania tabel z BEZ_DANYCH. Plik trafia tylko do backups/, nigdy do repozytorium.
 kopia() {
-    echo "Kopia bazy: zapisuję $MARIADB_DATABASE..."
-    zrzuc --skip-dump-date "$MARIADB_DATABASE" | gzip > "$KOPIA"
-    if ! kompletny "$KOPIA"; then
+    echo "Kopia bazy: zapisuję $BAZA..."
+    if ! zrzuc --skip-dump-date "$BAZA" | gzip > "$KOPIA" || ! kompletny "$KOPIA"; then
         rm -f "$KOPIA"
         echo "BLAD: zrzut bazy jest niepełny" >&2
         exit 1
@@ -165,8 +229,17 @@ kopia() {
     echo "Kopia bazy: OK ($(du -h "$KOPIA" | cut -f1))"
 }
 
+# Na serwerze nie mamy prawa usunąć i założyć bazy, więc usuwamy z niej same tabele
+usun_tabele() {
+    {
+        echo "SET FOREIGN_KEY_CHECKS = 0;"
+        sql -N -e "SELECT CONCAT('DROP TABLE \`', TABLE_NAME, '\`;') FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA = '$BAZA' AND TABLE_TYPE = 'BASE TABLE'"
+    } | sql "$BAZA"
+}
+
 odtworz() {
-    local kodowanie
+    local kodowanie tabele
     cat > "$KOPIA"
     if ! kompletny "$KOPIA"; then
         rm -f "$KOPIA"
@@ -176,16 +249,29 @@ odtworz() {
 
     # Baza od nowa, a nie tylko tabele z kopii: inaczej zostałyby tabele, których w kopii nie ma
     # (np. modułu zainstalowanego po jej zrobieniu). Kodowanie znaków zostaje takie jak było.
-    echo "Baza: zastępuję $MARIADB_DATABASE kopią ($(du -h "$KOPIA" | cut -f1))..."
-    kodowanie=$(sql -N -e "SELECT CONCAT('CHARACTER SET ', DEFAULT_CHARACTER_SET_NAME, ' COLLATE ', DEFAULT_COLLATION_NAME)
-        FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = '$MARIADB_DATABASE'")
-    sql -e "DROP DATABASE \`$MARIADB_DATABASE\`; CREATE DATABASE \`$MARIADB_DATABASE\` $kodowanie"
+    if na_serwerze; then
+        tabele=$(liczba_tabel)
+        if [ "$tabele" != 0 ] && [ "${ZASTAP_BAZE:-}" != "$BAZA" ]; then
+            rm -f "$KOPIA"
+            echo "BLAD: baza $BAZA na $DB_SERVER ma już $tabele tabel. Odtworzenie kopii je usunie. Nic nie zmieniam." >&2
+            echo "Najpierw zrób kopię obecnej bazy. Potem potwierdź zmienną ZASTAP_BAZE=$BAZA." >&2
+            exit 1
+        fi
+        echo "Baza: zastępuję $BAZA na $DB_SERVER kopią ($(du -h "$KOPIA" | cut -f1))..."
+        usun_tabele
+    else
+        echo "Baza: zastępuję $BAZA kopią ($(du -h "$KOPIA" | cut -f1))..."
+        kodowanie=$(sql -N -e "SELECT CONCAT('CHARACTER SET ', DEFAULT_CHARACTER_SET_NAME, ' COLLATE ', DEFAULT_COLLATION_NAME)
+            FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = '$BAZA'")
+        sql -e "DROP DATABASE \`$BAZA\`; CREATE DATABASE \`$BAZA\` $kodowanie"
+    fi
     wczytaj_plik "$KOPIA"
     rm -f "$KOPIA"
     echo "Baza: OK"
 
-    # make init wczytuje zrzut z repozytorium, gdy w bazie jest inna wersja danych, i zastępuje nim całą bazę
-    if [ "$(wczytany_zrzut)" != "$(suma_zrzutu)" ]; then
+    # make init wczytuje zrzut z repozytorium, gdy w bazie jest inna wersja danych, i zastępuje nim całą bazę.
+    # Na serwerze wczytaj tego nie robi.
+    if ! na_serwerze && [ "$(wczytany_zrzut)" != "$(suma_zrzutu)" ]; then
         echo "UWAGA: kopia jest z innej wersji danych niż deploy/dane/sklep.sql.gz. Nie uruchamiaj make init," >&2
         echo "bo zastąpi bazę zrzutem z repozytorium i klienci oraz zamówienia z kopii znikną (docs/backup.md)." >&2
     fi
@@ -197,5 +283,6 @@ case "${1:-}" in
     oznacz) oznacz ;;
     kopia) kopia ;;
     odtworz) odtworz ;;
-    *) echo "Użycie: $0 wczytaj|zrzut|oznacz|kopia|odtworz" >&2; exit 2 ;;
+    sql) shift; sql "$BAZA" "$@" ;;
+    *) echo "Użycie: $0 wczytaj|zrzut|oznacz|kopia|odtworz|sql" >&2; exit 2 ;;
 esac
