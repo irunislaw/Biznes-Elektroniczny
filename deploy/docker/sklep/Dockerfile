@@ -1,0 +1,45 @@
+# Shop image for the cluster (docs/adr/0004-obraz-sklepu.md). Build from the repository root:
+#   docker build --platform linux/amd64 -f deploy/docker/sklep/Dockerfile -t <tag> .
+
+# Stage 1: install and configure the shop on a temporary database.
+FROM prestashop/prestashop:8.2.8-8.1-apache AS build
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends mariadb-server \
+    && rm -rf /var/lib/apt/lists/*
+COPY deploy/config /opt/prestashop-config
+COPY deploy/dane /opt/dane
+COPY shop /opt/shop
+COPY deploy/docker/sklep/build.sh /opt/build.sh
+RUN bash /opt/build.sh
+
+# Stage 2: PHP and Apache without compilers. The same PHP version as in stage 1, so the compiled
+# extensions can be copied.
+FROM php:8.1.34-apache-bookworm AS runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libfreetype6 libicu72 libjpeg62-turbo libpng16-16 libwebp7 libzip4 \
+    && apt-get purge -y --auto-remove $PHPIZE_DEPS \
+    && rm -rf /var/lib/apt/lists/* \
+    && a2enmod rewrite headers
+COPY --from=build /usr/local/lib/php/extensions /usr/local/lib/php/extensions
+COPY --from=build /usr/local/etc/php /usr/local/etc/php
+
+# Final image. Copying into an empty image leaves out the files deleted in stage 2 (compilers),
+# but also the settings of the PHP image, so they are repeated here.
+FROM scratch
+COPY --from=runtime / /
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    PHP_INI_DIR=/usr/local/etc/php \
+    APACHE_CONFDIR=/etc/apache2 \
+    APACHE_ENVVARS=/etc/apache2/envvars
+WORKDIR /var/www/html
+EXPOSE 80
+STOPSIGNAL SIGWINCH
+ENTRYPOINT ["docker-php-entrypoint"]
+COPY --from=build --chown=www-data:www-data /var/www/html /var/www/html
+COPY deploy/apache/forwarded-https.conf /etc/apache2/conf-enabled/forwarded-https.conf
+COPY deploy/config /opt/prestashop-config
+COPY deploy/dane /opt/dane
+COPY deploy/docker/sklep/start.sh deploy/docker/sklep/parameters.php /opt/start/
+COPY --chown=www-data:www-data deploy/docker/sklep/zdrowie.php /var/www/html/zdrowie.php
+CMD ["bash", "/opt/start/start.sh"]
