@@ -4,7 +4,8 @@
 #            na serwerze z DB_SERVER tylko do pustej bazy
 #   zrzut    zapisuje bazę bez sekretów i danych osobowych do /tmp/sklep.sql.gz (make zrzut)
 #   oznacz   zapisuje w bazie, że jest w niej wersja danych z /opt/dane/sklep.sql.gz
-#   kopia    zapisuje pełną bazę, z klientami i zamówieniami, do /tmp/kopia.sql.gz (make backup)
+#   kopia    zapisuje pełną bazę, z klientami i zamówieniami, do /tmp/kopia.sql.gz (make backup),
+#            a na serwerze z DB_SERVER do /tmp/<baza>-<data>.sql.gz. Inna ścieżka: zmienna KOPIA
 #   odtworz  zastępuje bazę kopią ze standardowego wejścia (make restore)
 #   sql      wykonuje zapytania ze standardowego wejścia, opcje idą do klienta bazy, np. sql -t (make sprawdz)
 #
@@ -15,7 +16,6 @@
 set -euo pipefail
 
 ZRZUT=/opt/dane/sklep.sql.gz
-KOPIA=${KOPIA:-/tmp/kopia.sql.gz}
 HASLO=${DB_PASSWORD_FILE:-/run/secrets/db_password}
 # Suma SHA-256 wczytanego zrzutu. Dzięki niej drugie make init nie nadpisuje bazy (np. kont z testów),
 # a po zmianie sklep.sql.gz w repozytorium wczytuje nową wersję.
@@ -46,6 +46,7 @@ BEZ_DANYCH="
 
 if [ -n "${DB_SERVER:-}" ]; then
     BAZA=${DB_NAME:?brak zmiennej DB_NAME}
+    KOPIA=${KOPIA:-/tmp/$BAZA-$(date +%Y-%m-%d_%H%M%S).sql.gz}
     POLACZENIE=(-h "$DB_SERVER" -P "${DB_PORT:-3306}" -u "${DB_USER:?brak zmiennej DB_USER}")
     if [ -f "$HASLO" ]; then
         MYSQL_PWD=$(tr -d '\r\n' < "$HASLO")
@@ -54,6 +55,7 @@ if [ -n "${DB_SERVER:-}" ]; then
     fi
 else
     BAZA=$MARIADB_DATABASE
+    KOPIA=${KOPIA:-/tmp/kopia.sql.gz}
     POLACZENIE=(-u root)
     MYSQL_PWD=$MARIADB_ROOT_PASSWORD
 fi
@@ -226,7 +228,7 @@ kopia() {
         echo "BLAD: zrzut bazy jest niepełny" >&2
         exit 1
     fi
-    echo "Kopia bazy: OK ($(du -h "$KOPIA" | cut -f1))"
+    echo "Kopia bazy: OK, $KOPIA ($(du -h "$KOPIA" | cut -f1))"
 }
 
 # Na serwerze nie mamy prawa usunąć i założyć bazy, więc usuwamy z niej same tabele
@@ -239,10 +241,11 @@ usun_tabele() {
 }
 
 odtworz() {
-    local kodowanie tabele
-    cat > "$KOPIA"
-    if ! kompletny "$KOPIA"; then
-        rm -f "$KOPIA"
+    local kodowanie tabele plik
+    plik=$(mktemp)
+    cat > "$plik"
+    if ! kompletny "$plik"; then
+        rm -f "$plik"
         echo "BLAD: zrzut bazy w kopii jest uszkodzony albo niepełny. Baza sklepu się nie zmieniła." >&2
         exit 1
     fi
@@ -252,21 +255,21 @@ odtworz() {
     if na_serwerze; then
         tabele=$(liczba_tabel)
         if [ "$tabele" != 0 ] && [ "${ZASTAP_BAZE:-}" != "$BAZA" ]; then
-            rm -f "$KOPIA"
+            rm -f "$plik"
             echo "BLAD: baza $BAZA na $DB_SERVER ma już $tabele tabel. Odtworzenie kopii je usunie. Nic nie zmieniam." >&2
             echo "Najpierw zrób kopię obecnej bazy. Potem potwierdź zmienną ZASTAP_BAZE=$BAZA." >&2
             exit 1
         fi
-        echo "Baza: zastępuję $BAZA na $DB_SERVER kopią ($(du -h "$KOPIA" | cut -f1))..."
+        echo "Baza: zastępuję $BAZA na $DB_SERVER kopią ($(du -h "$plik" | cut -f1))..."
         usun_tabele
     else
-        echo "Baza: zastępuję $BAZA kopią ($(du -h "$KOPIA" | cut -f1))..."
+        echo "Baza: zastępuję $BAZA kopią ($(du -h "$plik" | cut -f1))..."
         kodowanie=$(sql -N -e "SELECT CONCAT('CHARACTER SET ', DEFAULT_CHARACTER_SET_NAME, ' COLLATE ', DEFAULT_COLLATION_NAME)
             FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = '$BAZA'")
         sql -e "DROP DATABASE \`$BAZA\`; CREATE DATABASE \`$BAZA\` $kodowanie"
     fi
-    wczytaj_plik "$KOPIA"
-    rm -f "$KOPIA"
+    wczytaj_plik "$plik"
+    rm -f "$plik"
     echo "Baza: OK"
 
     # make init wczytuje zrzut z repozytorium, gdy w bazie jest inna wersja danych, i zastępuje nim całą bazę.

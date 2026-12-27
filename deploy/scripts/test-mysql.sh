@@ -3,16 +3,16 @@
 # z kontenera sklepu, przez sieć, zwykłym użytkownikiem i z hasłem w /run/secrets/.
 #  1. uruchamia pusty serwer MySQL,
 #  2. wczytuje zrzut deploy/dane/sklep.sql.gz do pustej bazy,
-#  3. wczytuje drugi raz i sprawdza, że baza się nie zmieniła,
+#  3. wczytuje drugi raz i sprawdza, że baza się nie zmieniła, także po przerwanym wczytywaniu,
 #  4. sprawdza metryki danych (te same zapytania co make sprawdz),
 #  5. robi kopię bazy, kasuje klienta testowego i odtwarza go z kopii.
 # Ma własne kontenery i sieć, więc nie rusza sklepu z make up. Na koniec wszystko po sobie usuwa.
-# Inna wersja serwera: MYSQL_IMAGE=mysql:8.4 make test-mysql
+# Inna wersja serwera albo nasz obraz sklepu: MYSQL_IMAGE=mysql:8.4 SKLEP_IMAGE=<obraz> make test-mysql
 set -eu
 export MSYS_NO_PATHCONV=1
 
 MYSQL_IMAGE=${MYSQL_IMAGE:-mysql:8.0}
-SKLEP_IMAGE=prestashop/prestashop:8.2.8-8.1-apache
+SKLEP_IMAGE=${SKLEP_IMAGE:-prestashop/prestashop:8.2.8-8.1-apache}
 SERWER=be-test-mysql
 SKLEP=be-test-mysql-sklep
 SIEC=be-test-mysql
@@ -68,6 +68,13 @@ wynik=$(baza wczytaj)
 echo "$wynik"
 echo "$wynik" | grep -q "ma już dane" || blad "drugie wczytanie nie rozpoznało, że baza ma dane"
 [ "$(klient)" = 1 ] || blad "drugie wczytanie zmieniło bazę"
+# Bez znacznika baza wygląda jak po przerwanym wczytywaniu albo jak cudzy sklep
+zapytaj "DELETE FROM ps_configuration WHERE name = 'PROJEKT_ZRZUT_SHA256'"
+if baza wczytaj; then
+    blad "zrzut wczytał się do bazy, w której są już tabele"
+fi
+[ "$(klient)" = 1 ] || blad "odmowa wczytania zmieniła bazę"
+baza oznacz
 
 krok "4/5 Metryki danych"
 wynik=$(baza sql -t < deploy/sprawdz/metryki.sql)
@@ -78,10 +85,14 @@ fi
 
 krok "5/5 Kopia i odtworzenie"
 baza kopia
+plik=$(docker exec "$SKLEP" find /tmp -name "$BAZA-*.sql.gz")
+echo "$plik" | grep -qE "^/tmp/$BAZA-[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}\.sql\.gz$" || blad "zła nazwa kopii: $plik"
+if docker exec "$SKLEP" cat "$plik" | baza odtworz; then
+    blad "kopia zastąpiła bazę bez potwierdzenia ZASTAP_BAZE"
+fi
 zapytaj "DELETE FROM ps_customer WHERE email = 'test-mysql@example.com'"
 [ "$(klient)" = 0 ] || blad "nie udało się skasować klienta testowego"
-docker exec "$SKLEP" cp /tmp/kopia.sql.gz /tmp/test.sql.gz
-docker exec "$SKLEP" cat /tmp/test.sql.gz | docker exec -i -e ZASTAP_BAZE="$BAZA" "$SKLEP" bash /opt/dane/baza.sh odtworz
+docker exec "$SKLEP" cat "$plik" | docker exec -i -e ZASTAP_BAZE="$BAZA" "$SKLEP" bash /opt/dane/baza.sh odtworz
 [ "$(klient)" = 1 ] || blad "po odtworzeniu z kopii nie ma klienta testowego"
 
 printf '\nWszystko OK na %s\n' "$MYSQL_IMAGE"

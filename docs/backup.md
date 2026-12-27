@@ -78,6 +78,21 @@ gunzip -c baza.sql.gz | mariadb -u <użytkownik> -p <baza>
 ```
 Potem trzeba przenieść `img/` i `modules/ps_banner/img/` do katalogu sklepu, przepisać klucze z `parameters.php` i ustawić domenę w `ps_configuration` (`PS_SHOP_DOMAIN`, `PS_SHOP_DOMAIN_SSL`) oraz w `ps_shop_url`.
 
+## Kopia samej bazy z serwera MySQL
+
+Gdy sklep korzysta z bazy na osobnym serwerze (zmienna `DB_SERVER`), kopię robi się w kontenerze sklepu:
+```bash
+docker exec <kontener sklepu> bash /opt/dane/baza.sh kopia
+docker cp <kontener sklepu>:/tmp/<baza>-<data>_<godzina>.sql.gz .
+```
+Pierwsze polecenie wypisuje nazwę pliku. Plik (ok. 1 MB) trzeba od razu skopiować, bo znika razem z kontenerem. Inną ścieżkę, np. w wolumenie, ustawia zmienna `KOPIA`. W kopii są dane osobowe klientów, więc nie trafia do repozytorium.
+
+Odtworzenie usuwa wszystkie tabele z bazy podanej w `DB_NAME`, dlatego przy niepustej bazie trzeba powtórzyć jej nazwę w `ZASTAP_BAZE`:
+```bash
+docker exec -i -e ZASTAP_BAZE=<baza> <kontener sklepu> bash /opt/dane/baza.sh odtworz < <plik>.sql.gz
+```
+`make test-mysql` sprawdza kopię i odtworzenie na tymczasowym serwerze MySQL 8.
+
 ## Eksport ustawień: `deploy/config/`
 
 Eksportem ustawień sklepu są skrypty w [`deploy/config/`](../deploy/config/). Są w repozytorium, a `make init` uruchamia je na każdym sklepie. Nie mają danych klientów ani sekretów: dane konta bankowego są fikcyjne, a Mailpit działa bez hasła.
