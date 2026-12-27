@@ -5,7 +5,7 @@
 #  2. wczytuje zrzut deploy/dane/sklep.sql.gz do pustej bazy,
 #  3. wczytuje drugi raz i sprawdza, że baza się nie zmieniła, także po przerwanym wczytywaniu,
 #  4. sprawdza metryki danych (te same zapytania co make sprawdz),
-#  5. robi kopię bazy, kasuje klienta testowego i odtwarza go z kopii.
+#  5. robi kopię bazy, kasuje klienta testowego i odtwarza go z kopii, także po nieudanej kopii i odtworzeniu.
 # Ma własne kontenery i sieć, więc nie rusza sklepu z make up. Na koniec wszystko po sobie usuwa.
 # Inna wersja serwera albo nasz obraz sklepu: MYSQL_IMAGE=mysql:8.4 SKLEP_IMAGE=<obraz> make test-mysql
 set -eu
@@ -87,12 +87,34 @@ krok "5/5 Kopia i odtworzenie"
 baza kopia
 plik=$(docker exec "$SKLEP" find /tmp -name "$BAZA-*.sql.gz")
 echo "$plik" | grep -qE "^/tmp/$BAZA-[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}\.sql\.gz$" || blad "zła nazwa kopii: $plik"
+[ "$(docker exec "$SKLEP" stat -c %a "$plik")" = 600 ] || blad "kopię z danymi klientów może czytać nie tylko właściciel"
 if docker exec "$SKLEP" cat "$plik" | baza odtworz; then
     blad "kopia zastąpiła bazę bez potwierdzenia ZASTAP_BAZE"
 fi
+suma=$(docker exec "$SKLEP" sha256sum "$plik")
+if docker exec -e KOPIA="$plik" -e DB_NAME=nie_ma_takiej "$SKLEP" bash /opt/dane/baza.sh kopia; then
+    blad "kopia nieistniejącej bazy się udała"
+fi
+[ "$(docker exec "$SKLEP" sha256sum "$plik")" = "$suma" ] || blad "nieudana kopia zepsuła poprzednią"
 zapytaj "DELETE FROM ps_customer WHERE email = 'test-mysql@example.com'"
 [ "$(klient)" = 0 ] || blad "nie udało się skasować klienta testowego"
-docker exec "$SKLEP" cat "$plik" | docker exec -i -e ZASTAP_BAZE="$BAZA" "$SKLEP" bash /opt/dane/baza.sh odtworz
+odtworz() { docker exec -i -e ZASTAP_BAZE="$BAZA" "$SKLEP" bash /opt/dane/baza.sh odtworz; }
+# Błąd w połowie kopii: ps_configuration ze znacznikiem wersji już jest, a klientów i zamówień jeszcze nie ma
+if docker exec "$SKLEP" cat "$plik" | gunzip \
+    | sed 's/^-- Table structure for table `ps_customer`$/TO NIE JEST SQL;/' | gzip | odtworz; then
+    blad "zepsuta kopia wczytała się bez błędu"
+fi
+[ "$(zapytaj "SELECT COUNT(*) FROM ps_configuration WHERE name = 'PROJEKT_ZRZUT_SHA256'")" = 1 ] \
+    || blad "zepsuta kopia nie doszła do znacznika wersji, więc test niczego nie sprawdza"
+if baza wczytaj; then
+    blad "baza po przerwanym odtwarzaniu uchodzi za pełną"
+fi
+# Nowa baza na MySQL 8 ma inne domyślne kodowanie niż nasza
+zapytaj "ALTER DATABASE $BAZA COLLATE utf8mb4_0900_ai_ci"
+docker exec "$SKLEP" cat "$plik" | odtworz
 [ "$(klient)" = 1 ] || blad "po odtworzeniu z kopii nie ma klienta testowego"
+[ "$(zapytaj "SELECT @@collation_database")" = utf8mb4_general_ci ] || blad "po odtworzeniu baza ma złe kodowanie"
+zostalo=$(docker exec "$SKLEP" find /tmp -name "tmp.*" -o -name "*.tmp")
+[ -z "$zostalo" ] || blad "w kontenerze zostały pliki robocze z danymi klientów: $zostalo"
 
 printf '\nWszystko OK na %s\n' "$MYSQL_IMAGE"

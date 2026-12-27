@@ -34,6 +34,8 @@ scraper-results/images/
 
 # Kopie zapasowe sklepu (make backup): dane osobowe klientów, hasła i klucze, nigdy do repozytorium
 backups/
+*.sql.gz
+!deploy/dane/sklep.sql.gz
 
 # Logi
 logs/

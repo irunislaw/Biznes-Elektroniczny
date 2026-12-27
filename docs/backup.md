@@ -84,8 +84,13 @@ Gdy sklep korzysta z bazy na osobnym serwerze (zmienna `DB_SERVER`), kopię robi
 ```bash
 docker exec <kontener sklepu> bash /opt/dane/baza.sh kopia
 docker cp <kontener sklepu>:/tmp/<baza>-<data>_<godzina>.sql.gz .
+docker exec <kontener sklepu> rm /tmp/<baza>-<data>_<godzina>.sql.gz
 ```
-Pierwsze polecenie wypisuje nazwę pliku. Plik (ok. 1 MB) trzeba od razu skopiować, bo znika razem z kontenerem. Inną ścieżkę, np. w wolumenie, ustawia zmienna `KOPIA`. W kopii są dane osobowe klientów, więc nie trafia do repozytorium.
+Pierwsze polecenie wypisuje nazwę pliku (ok. 1 MB), ostatnie usuwa go z kontenera.
+
+**Nie zostawiaj kopii na serwerze**, bo ma dane osobowe klientów, a konto na serwerze jest wspólne. Od razu po `docker cp` przenieś plik na swój komputer do `backups/` i usuń go z serwera (`rm <plik>.sql.gz`). Kopia nie trafia też do repozytorium.
+
+Inną ścieżkę, np. w wolumenie, ustawia zmienna `KOPIA`. Nowa kopia zastępuje poprzednią dopiero po sprawdzeniu, że jest pełna.
 
 Odtworzenie usuwa wszystkie tabele z bazy podanej w `DB_NAME`, dlatego przy niepustej bazie trzeba powtórzyć jej nazwę w `ZASTAP_BAZE`:
 ```bash
