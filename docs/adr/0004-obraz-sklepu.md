@@ -54,12 +54,48 @@ Obraz końcowy powstaje z `php:8.1.34-apache-bookworm`. To ta sama wersja PHP co
 
 Pomiary (`docker image ls`, Linux, obrazy bazowe już pobrane):
 - obraz z kompilatorami: 1,14 GB, bardzo blisko limitu
-- obraz końcowy: 811 MB
+- obraz końcowy: 910 MB (811 MB bez klienta bazy)
 - pierwsze budowanie: 45 s
 
 Skrypt startowy przy każdym uruchomieniu tworzy `parameters.php` ze zmiennych i `/run/secrets/`, czeka na bazę, ustawia domenę, generuje `.htaccess` i uruchamia Apache. Nie wczytuje zrzutu bazy. Klucze sklepu (`cookie_key`, `cookie_iv`, `new_cookie_key`, `secret`) są w secrets, bo ich zmiana wylogowałaby klientów. Skrypt podmienia też domenę w szablonach e-maili, bo przy budowaniu wpisuje się do nich `https://localhost`.
 
 Apache ma limit 10 procesów na kontener (`mpm-prefork.conf`), ponieważ każdy proces może zająć połączenie do wspólnej bazy.
+
+Healthcheck (`zdrowie.php`) korzysta z tych samych 10 procesów co klienci, więc pod obciążeniem czeka w kolejce. Lokalnie, przy limicie 1 CPU i 40 klientach naraz, odpowiadał ok. 2 s, a w innym pomiarze do 4 s. W pliku stacku ustawiamy więc zapas, np. `timeout: 15s` i `retries: 5`, żeby Swarm nie restartował działającego sklepu.
+
+Obraz zawiera klienta bazy (`mariadb-client`), bo `deploy/dane/baza.sh` ma działać w kontenerze sklepu (BE-55).
+
+Obrazy bazowe są przypięte przez `@sha256:...`, bo ten sam tag może z czasem wskazywać inną zawartość. Nowsze wersje, także z poprawkami bezpieczeństwa, wymagają ręcznej zmiany digestu.
+
+### Zmienne i sekrety
+
+| Zmienna | Znaczenie |
+|---|---|
+| `DB_SERVER` | host bazy |
+| `DB_PORT` | port bazy, opcjonalny, domyślnie `3306` |
+| `DB_NAME`, `DB_USER` | nazwa bazy i użytkownik |
+| `PS_DOMAIN` | domena sklepu, z portem, jeśli jest inny niż 443 |
+| `PS_ENABLE_SSL` | `1` włącza HTTPS |
+
+Nie ma ich w `.env.example`, bo ten plik dotyczy lokalnego `deploy/compose.yaml`.
+
+Sekrety kontener czyta z `/run/secrets/<nazwa>`. Nazwy w kontenerze są stałe, a sekret z prefiksem stacku i numerem wersji wskazuje się w pliku stacku (`source` i `target`).
+
+| Sekret | Jak powstaje |
+|---|---|
+| `db_password` | hasło użytkownika bazy |
+| `cookie_key` | `openssl rand -hex 28` |
+| `cookie_iv` | `openssl rand -hex 4` |
+| `secret` | `openssl rand -hex 28` |
+| `new_cookie_key` | klucz biblioteki Defuse, losowy ciąg nie zadziała |
+
+Komenda do `new_cookie_key`, uruchamiana na własnym komputerze, nie na klastrze. Wypisuje klucz na ekran:
+
+```bash
+docker run --rm --entrypoint php <obraz sklepu> -r 'require "/var/www/html/vendor/autoload.php"; echo Defuse\Crypto\Key::createNewRandomKey()->saveToAsciiSafeString();'
+```
+
+Czterech kluczy sklepu nie zmieniamy po uruchomieniu, bo wylogowałoby to klientów.
 
 ### Jednorazowa konfiguracja po wczytaniu zrzutu
 
@@ -73,7 +109,13 @@ runuser -g www-data -u www-data -- bash -euc 'php /opt/dane/dopasuj.php
 for s in theme locale taxes payments carriers mail cookies omnibus cms uklad slides; do php /opt/prestashop-config/$s.php; done'
 ```
 
-Nie robimy tego przy każdym starcie, bo skrypty nadpisałyby zmiany z panelu.
+Potem trzeba wymienić **wszystkie** kontenery sklepu na nowe, także ten, w którym działały skrypty. Każdy ma własny `var/cache`, więc pozostałe repliki nadal pokazywałyby stare menu i slajdy demo. Nowy kontener startuje z pustym cache. Na klastrze robi to człowiek, po sprawdzeniu nazwy stacku:
+
+```bash
+docker service update --force "${STACK}_prestashop"
+```
+
+Konfiguracji nie uruchamiamy przy każdym starcie, bo skrypty nadpisałyby zmiany z panelu.
 
 ## Konsekwencje
 

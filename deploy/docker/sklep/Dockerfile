@@ -2,7 +2,7 @@
 #   docker build --platform linux/amd64 -f deploy/docker/sklep/Dockerfile -t <tag> .
 
 # Stage 1: install and configure the shop on a temporary database.
-FROM prestashop/prestashop:8.2.8-8.1-apache AS build
+FROM prestashop/prestashop:8.2.8-8.1-apache@sha256:9d179854aa20573de44c03f22a0dad580d898e9b86e1dd5f05ac2eae2c6bb66b AS build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends mariadb-server \
     && rm -rf /var/lib/apt/lists/*
@@ -14,10 +14,11 @@ RUN bash /opt/build.sh
 
 # Stage 2: PHP and Apache without compilers. The same PHP version as in stage 1, so the compiled
 # extensions can be copied.
-FROM php:8.1.34-apache-bookworm AS runtime
+FROM php:8.1.34-apache-bookworm@sha256:a935f4a5717427519337269d5d1c89968cc27ab84d1c8d5d7b5363672d800cd5 AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         libfreetype6 libicu72 libjpeg62-turbo libpng16-16 libwebp7 libzip4 \
+        mariadb-client \
     && apt-get purge -y --auto-remove $PHPIZE_DEPS \
     && rm -rf /var/lib/apt/lists/* \
     && a2enmod rewrite headers

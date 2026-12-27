@@ -70,7 +70,7 @@ while (true) {
         if (time() >= $deadline) {
             fail('brak polaczenia z baza: ' . $e->getMessage());
         }
-        echo "Czekam na baze...\n";
+        echo 'Czekam na baze... (' . $e->getMessage() . ")\n";
         sleep(3);
     }
 }
