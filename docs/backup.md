@@ -92,25 +92,29 @@ Pierwsze polecenie wypisuje nazwę pliku (ok. 1 MB), ostatnie usuwa go z kontene
 
 ### Odtworzenie
 
-Odtworzenie usuwa z bazy wszystko, **także zamówienia złożone po zrobieniu kopii**. Sklep w tym czasie nie działa, a jego healthcheck zwraca błąd, więc Swarm może wymienić kontener sklepu w trakcie pracy. Dlatego odtwarzamy w osobnym, jednorazowym kontenerze z tego samego obrazu:
+Odtworzenie usuwa z bazy wszystko, **także zamówienia złożone po zrobieniu kopii**. Sklep w tym czasie nie działa, a jego healthcheck zwraca błąd, więc Swarm może wymienić kontener sklepu w trakcie pracy. Dlatego odtwarzamy w osobnym, jednorazowym kontenerze z tego samego obrazu.
+
+**Na klastrze nie używamy `docker run` ani hasła w pliku.** Hasło jest tam w sekrecie Swarma, a ten dostają tylko usługi, więc `baza.sh` musi uruchomić jednorazowa usługa z naszego stacku. Polecenie na klaster ustalimy i sprawdzimy w BE-58. Do tego czasu nie odtwarzamy tam bazy.
+
+Kolejność jest wszędzie taka sama:
 1. W panelu sklepu włącz tryb konserwacji.
 2. Zrób kopię obecnej bazy i pobierz ją na swój komputer, jak wyżej. Pomiń to tylko wtedy, gdy `kopia` odmawia, bo baza jest niepełna.
-3. Wgraj na serwer kopię, którą odtwarzasz, i uruchom:
+3. Uruchom odtworzenie. Lokalnie albo na własnym serwerze, poza klastrem:
    ```bash
    docker run --rm -i --network <sieć bazy> -v <plik z hasłem>:/run/secrets/db_password:ro \
      -e DB_SERVER=<serwer bazy> -e DB_NAME=<baza> -e DB_USER=<użytkownik> -e ZASTAP_BAZE=<baza> \
      --entrypoint bash <obraz sklepu> /opt/dane/baza.sh odtworz < <plik>.sql.gz
    ```
    `ZASTAP_BAZE` potwierdza, że to ta baza ma zostać zastąpiona. Bez niej skrypt nie ruszy bazy, w której są tabele.
-4. Usuń plik kopii z serwera.
+4. Usuń z serwera plik kopii i plik z hasłem.
 5. Wymień wszystkie kontenery sklepu na nowe, bo każdy ma własny cache ([ADR-0004](adr/0004-obraz-sklepu.md)).
 6. Sprawdź sklep i tryb konserwacji. Jest taki, jak w chwili zrobienia kopii.
 
-Skrypt najpierw sprawdza plik i prawa użytkownika bazy, a dopiero potem usuwa dane. Jak podać na klastrze sieć i hasło z sekretu, ustalimy w BE-58.
+Skrypt najpierw sprawdza plik i prawa użytkownika bazy, a dopiero potem usuwa dane.
 
 ### Gdy wczytywanie albo odtwarzanie się przerwie
 
-Baza jest wtedy niepełna, więc `kopia`, `oznacz` i `wczytaj` kończą się błędem, a kontener sklepu się nie uruchamia. Komunikat „inne wczytywanie tej bazy jeszcze trwa” znaczy, że poprzednie nadal działa i trzeba poczekać. W pozostałych przypadkach:
+Baza jest wtedy niepełna, więc `kopia`, `oznacz` i `wczytaj` kończą się błędem, a kontener sklepu się nie uruchamia. Komunikat „inne wczytywanie tej bazy jeszcze trwa” znaczy, że poprzednie nadal działa i trzeba poczekać. W pozostałych przypadkach (na klastrze te same polecenia `baza.sh`, ale w usłudze, a nie przez `docker run`):
 - gdy jest kopia, powtórz odtworzenie poleceniem z punktu 3,
 - gdy przerwało się **pierwsze** wczytywanie i kopii jeszcze nie ma, użyj zrzutu z obrazu. W poleceniu z punktu 3 zamień ostatni wiersz na:
   ```bash
