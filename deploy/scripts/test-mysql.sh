@@ -56,8 +56,9 @@ trap 'exit 130' INT TERM
 
 krok "1/5 Pusty serwer $MYSQL_IMAGE"
 docker network create "$SIEC" >/dev/null
-# Dane w pamięci, bo na dysku wczytywanie trwa kilka razy dłużej
-docker run -d --name "$SERWER" --network "$SIEC" --tmpfs /var/lib/mysql -e MYSQL_ROOT_PASSWORD="$HASLO" \
+# Dane w pamięci, bo na dysku wczytywanie trwa kilka razy dłużej.
+# amd64 jak na klastrze, MySQL 5.7 nie ma obrazu na ARM (nowsze Maki)
+docker run -d --platform linux/amd64 --name "$SERWER" --network "$SIEC" --tmpfs /var/lib/mysql -e MYSQL_ROOT_PASSWORD="$HASLO" \
     -e MYSQL_DATABASE="$BAZA" -e MYSQL_USER="$BAZA" -e MYSQL_PASSWORD="$HASLO" "$MYSQL_IMAGE" >/dev/null
 docker run -d --name "$SKLEP" --network "$SIEC" -v "$katalog/deploy/dane:/opt/dane:ro" \
     -e DB_SERVER="$SERWER" -e DB_NAME="$BAZA" -e DB_USER="$BAZA" \
