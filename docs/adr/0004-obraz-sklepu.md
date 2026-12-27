@@ -125,5 +125,5 @@ Konfiguracji nie uruchamiamy przy każdym starcie, bo skrypty nadpisałyby zmian
   - wolumen na zdjęcia tylko dla `img/p` i `img/m`, żeby nie zasłonić logo i grafik z obrazu (BE-53, BE-54)
   - jednorazowa konfiguracja po wczytaniu zrzutu: ręcznie w BE-58, automatycznie w BE-60
   - ostateczny limit procesów Apache (BE-69)
-  - ustalić wersję MySQL na klastrze (BE-50). Lokalnie import zrzutu, start i jednorazowa konfiguracja działają na MySQL 8.0 i MariaDB 10.11
+  - na klastrze jest MySQL 5.7.41. Lokalnie import zrzutu, start i jednorazowa konfiguracja działają na MySQL 5.7.41 i 8.0 oraz MariaDB 10.11
   - publikacja w GHCR (BE-57)

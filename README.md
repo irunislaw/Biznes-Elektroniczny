@@ -157,7 +157,7 @@ Playwright uruchamia w kontenerze Chromium, Firefoksa i WebKit po kolei, w trybi
 - Raport JUnit znajdzie się w `tests/playwright-report/junit-report.xml`.
 - Zrzuty ekranu przy błędach znajdą się w `tests/test-results/`.
 
-`make test-mysql` - sprawdza wczytywanie, kopię i odtwarzanie bazy na tymczasowym serwerze MySQL 8. Nie wymaga `make up` i nie rusza sklepu.
+`make test-mysql` - sprawdza wczytywanie, kopię i odtwarzanie bazy na tymczasowym serwerze MySQL 5.7.41, czyli w wersji z klastra. Nie wymaga `make up` i nie rusza sklepu.
 
 `make sprawdz` - sprawdza metryki danych sklepu i przy każdej pokazuje wynik oraz `OK` albo `BŁĄD`, gdy dane nie spełniają wymagania.
 

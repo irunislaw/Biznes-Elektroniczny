@@ -8,11 +8,12 @@
 #  5. robi kopię bazy i ją odtwarza, a wcześniej sprawdza, że złe pliki, brak praw, drugie wczytywanie
 #     w tym samym czasie i przerwane odtwarzanie nie kasują danych ani nie udają pełnej bazy.
 # Ma własne kontenery i sieć, więc nie rusza sklepu z make up. Na koniec wszystko po sobie usuwa.
-# Inna wersja serwera albo nasz obraz sklepu: MYSQL_IMAGE=mysql:8.4 SKLEP_IMAGE=<obraz> make test-mysql
+# Inna wersja serwera albo nasz obraz sklepu: MYSQL_IMAGE=mysql:8.0 SKLEP_IMAGE=<obraz> make test-mysql
 set -eu
 export MSYS_NO_PATHCONV=1
 
-MYSQL_IMAGE=${MYSQL_IMAGE:-mysql:8.0}
+# Ta sama wersja co na klastrze
+MYSQL_IMAGE=${MYSQL_IMAGE:-mysql:5.7.41}
 SKLEP_IMAGE=${SKLEP_IMAGE:-prestashop/prestashop:8.2.8-8.1-apache}
 SERWER=be-test-mysql
 SKLEP=be-test-mysql-sklep
@@ -76,7 +77,7 @@ echo "Wersja serwera: $(zapytaj "SELECT VERSION()"), użytkownik: $(zapytaj "SEL
 
 krok "2/5 Pierwsze wczytanie zrzutu"
 baza wczytaj
-# Nowa baza na MySQL 8 ma inne domyślne kodowanie niż nasza
+# Nowa baza na MySQL ma inne domyślne kodowanie niż nasza: 5.7 latin1, a 8.0 utf8mb4_0900_ai_ci
 [ "$(kodowanie)" = utf8mb4_general_ci ] || blad "po wczytaniu baza ma złe kodowanie"
 
 krok "3/5 Drugie wczytanie"
@@ -173,7 +174,7 @@ done
     || blad "zepsuta kopia nie doszła do wersji zrzutu, więc test niczego nie sprawdza"
 
 # Dobra kopia. Tabela i widok powstały już po niej, więc mają zniknąć
-zapytaj "ALTER DATABASE $BAZA COLLATE utf8mb4_0900_ai_ci"
+zapytaj "ALTER DATABASE $BAZA CHARACTER SET latin1"
 zapytaj "CREATE TABLE po_kopii (id INT); CREATE VIEW po_kopii_widok AS SELECT id FROM po_kopii"
 wypisz_kopie | odtworz
 dane_sa || blad "po odtworzeniu nie ma klienta albo zamówienia"

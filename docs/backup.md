@@ -120,10 +120,11 @@ Baza jest wtedy niepełna, więc `kopia`, `oznacz` i `wczytaj` kończą się bł
   ```bash
   --entrypoint bash <obraz sklepu> -c 'cd /opt/dane && bash baza.sh odtworz < sklep.sql.gz && bash baza.sh oznacz'
   ```
+- gdy powtórka kończy się błędem `Tablespace ... exists`, padł sam serwer MySQL 5.7 i został po nim plik niedokończonej tabeli. Nie usuwaj bazy ani kopii. Poproś administratora serwera (na klastrze prowadzącego) o usunięcie tego pliku i powtórz odtworzenie.
 
 Tak samo, w jednorazowym kontenerze, uruchamia się pierwsze `wczytaj`, bo z pustą bazą kontener sklepu się nie uruchomi.
 
-`make test-mysql` sprawdza kopię i odtworzenie na tymczasowym serwerze MySQL 8.
+`make test-mysql` sprawdza kopię i odtworzenie na tymczasowym serwerze MySQL 5.7.41, czyli w wersji z klastra.
 
 ## Eksport ustawień: `deploy/config/`
 

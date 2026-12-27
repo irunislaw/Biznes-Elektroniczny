@@ -122,7 +122,7 @@ kompletny() {
 }
 
 # Sprawdza na pustej tabeli prawa potrzebne do wczytania, zanim cokolwiek usuniemy.
-# Kodowanie bazy takie jak w MariaDB z etapu 1, bo MySQL 8 ma inne domyślne (utf8mb4_0900_ai_ci).
+# Kodowanie bazy takie jak w MariaDB z etapu 1, bo MySQL ma inne domyślne (5.7: latin1, 8.0: utf8mb4_0900_ai_ci).
 przygotuj_serwer() {
     local proba=proba_praw_$RANDOM
     if ! sql "$BAZA" -e "
