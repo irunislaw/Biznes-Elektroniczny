@@ -1,0 +1,18 @@
+# Allowlist: only what deploy/docker/sklep/Dockerfile copies. New files in the repository
+# (secrets, backups, photos) stay out of the build context unless they are added here.
+*
+!deploy/apache/forwarded-https.conf
+!deploy/config
+!deploy/dane
+!deploy/docker/sklep
+!shop/modules
+!shop/themes
+
+# Product photos archive created by make zrzut (over 800 MB)
+deploy/dane/zdjecia.tar
+
+**/.env
+**/.env.*
+**/*.key
+**/*.pem
+**/*.crt
