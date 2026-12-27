@@ -83,5 +83,5 @@ Nie robimy tego przy każdym starcie, bo skrypty nadpisałyby zmiany z panelu.
   - wolumen na zdjęcia tylko dla `img/p` i `img/m`, żeby nie zasłonić logo i grafik z obrazu (BE-53, BE-54)
   - jednorazowa konfiguracja po wczytaniu zrzutu: ręcznie w BE-58, automatycznie w BE-60
   - ostateczny limit procesów Apache (BE-69)
-  - sprawdzić obraz na MySQL przed BE-58, testy były na MariaDB 10.11
+  - ustalić wersję MySQL na klastrze (BE-50). Lokalnie import zrzutu, start i jednorazowa konfiguracja działają na MySQL 8.0 i MariaDB 10.11
   - publikacja w GHCR (BE-57)
