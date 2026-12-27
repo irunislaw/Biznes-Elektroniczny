@@ -38,7 +38,7 @@ Pliki są wybrane na początku [`deploy/dane/kopia.sh`](../deploy/dane/kopia.sh)
 ## Dlaczego kopia nie trafia do repozytorium
 
 W kopii są dane osobowe klientów (imię, nazwisko, e-mail, adres, telefon), hasze haseł klientów i pracowników, klucze Webservice, klucze szyfrowania z `parameters.php` i hasło do bazy. Dlatego:
-- `backups/` jest w [`.gitignore`](../.gitignore), podobnie jak wszystkie pliki `*.tar`. Nie używamy `git add -f`,
+- `backups/` jest w [`.gitignore`](../.gitignore), podobnie jak wszystkie pliki `*.tar` i `*.sql.gz` (oprócz zrzutu bez danych klientów, `deploy/dane/sklep.sql.gz`). Nie używamy `git add -f`,
 - gitleaks w CI nie rozpoznaje danych osobowych, więc `.gitignore` to jedyna blokada. Kopii nie wysyłamy też komunikatorem ani mailem,
 - na Linuksie i macOS archiwum może czytać tylko jego właściciel (`umask 077` w [`backup.sh`](../deploy/scripts/backup.sh)). Na Windowsie plik ma uprawnienia katalogu, w którym leży repozytorium,
 - niepotrzebną kopię usuwamy.
@@ -77,6 +77,53 @@ tar -xf sklep-2026-11-19_231958.tar
 gunzip -c baza.sql.gz | mariadb -u <użytkownik> -p <baza>
 ```
 Potem trzeba przenieść `img/` i `modules/ps_banner/img/` do katalogu sklepu, przepisać klucze z `parameters.php` i ustawić domenę w `ps_configuration` (`PS_SHOP_DOMAIN`, `PS_SHOP_DOMAIN_SSL`) oraz w `ps_shop_url`.
+
+## Kopia samej bazy z serwera MySQL
+
+Gdy sklep korzysta z bazy na osobnym serwerze (zmienna `DB_SERVER`), kopię robi się w kontenerze sklepu. Polecenia są dla powłoki na serwerze. W Git Bash trzeba najpierw wpisać `export MSYS_NO_PATHCONV=1`, bo inaczej zmienia on ścieżki w kontenerze.
+```bash
+docker exec <kontener sklepu> bash /opt/dane/baza.sh kopia
+docker cp <kontener sklepu>:/tmp/<baza>-<data>_<godzina>.sql.gz .
+docker exec <kontener sklepu> rm /tmp/<baza>-<data>_<godzina>.sql.gz
+```
+Pierwsze polecenie wypisuje nazwę pliku (ok. 1 MB), ostatnie usuwa go z kontenera. Inną ścieżkę pliku ustawia zmienna `KOPIA`. Nowa kopia zastępuje poprzednią dopiero po sprawdzeniu, że jest pełna.
+
+**Nie zostawiaj kopii na serwerze**, bo ma dane osobowe klientów, a konto na serwerze jest wspólne. Od razu po `docker cp` przenieś plik na swój komputer do `backups/` i usuń go z serwera (`rm <plik>.sql.gz`). Kopia nie trafia też do repozytorium.
+
+### Odtworzenie
+
+Odtworzenie usuwa z bazy wszystko, **także zamówienia złożone po zrobieniu kopii**. Sklep w tym czasie nie działa, a jego healthcheck zwraca błąd, więc Swarm może wymienić kontener sklepu w trakcie pracy. Dlatego odtwarzamy w osobnym, jednorazowym kontenerze z tego samego obrazu.
+
+**Na klastrze nie używamy `docker run` ani hasła w pliku.** Hasło jest tam w sekrecie Swarma, a ten dostają tylko usługi, więc `baza.sh` musi uruchomić jednorazowa usługa z naszego stacku. Polecenie na klaster ustalimy i sprawdzimy w BE-58. Do tego czasu nie odtwarzamy tam bazy.
+
+Kolejność jest wszędzie taka sama:
+1. W panelu sklepu włącz tryb konserwacji.
+2. Zrób kopię obecnej bazy i pobierz ją na swój komputer, jak wyżej. Pomiń to tylko wtedy, gdy `kopia` odmawia, bo baza jest niepełna.
+3. Uruchom odtworzenie. Lokalnie albo na własnym serwerze, poza klastrem:
+   ```bash
+   docker run --rm -i --network <sieć bazy> -v <plik z hasłem>:/run/secrets/db_password:ro \
+     -e DB_SERVER=<serwer bazy> -e DB_NAME=<baza> -e DB_USER=<użytkownik> -e ZASTAP_BAZE=<baza> \
+     --entrypoint bash <obraz sklepu> /opt/dane/baza.sh odtworz < <plik>.sql.gz
+   ```
+   `ZASTAP_BAZE` potwierdza, że to ta baza ma zostać zastąpiona. Bez niej skrypt nie ruszy bazy, w której są tabele.
+4. Usuń z serwera plik kopii i plik z hasłem.
+5. Wymień wszystkie kontenery sklepu na nowe, bo każdy ma własny cache ([ADR-0004](adr/0004-obraz-sklepu.md)).
+6. Sprawdź sklep i tryb konserwacji. Jest taki, jak w chwili zrobienia kopii.
+
+Skrypt najpierw sprawdza plik i prawa użytkownika bazy, a dopiero potem usuwa dane.
+
+### Gdy wczytywanie albo odtwarzanie się przerwie
+
+Baza jest wtedy niepełna, więc `kopia`, `oznacz` i `wczytaj` kończą się błędem, a kontener sklepu się nie uruchamia. Komunikat „inne wczytywanie tej bazy jeszcze trwa” znaczy, że poprzednie nadal działa i trzeba poczekać. W pozostałych przypadkach (na klastrze te same polecenia `baza.sh`, ale w usłudze, a nie przez `docker run`):
+- gdy jest kopia, powtórz odtworzenie poleceniem z punktu 3,
+- gdy przerwało się **pierwsze** wczytywanie i kopii jeszcze nie ma, użyj zrzutu z obrazu. W poleceniu z punktu 3 zamień ostatni wiersz na:
+  ```bash
+  --entrypoint bash <obraz sklepu> -c 'cd /opt/dane && bash baza.sh odtworz < sklep.sql.gz && bash baza.sh oznacz'
+  ```
+
+Tak samo, w jednorazowym kontenerze, uruchamia się pierwsze `wczytaj`, bo z pustą bazą kontener sklepu się nie uruchomi.
+
+`make test-mysql` sprawdza kopię i odtworzenie na tymczasowym serwerze MySQL 8.
 
 ## Eksport ustawień: `deploy/config/`
 
