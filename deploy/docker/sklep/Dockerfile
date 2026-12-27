@@ -38,6 +38,7 @@ STOPSIGNAL SIGWINCH
 ENTRYPOINT ["docker-php-entrypoint"]
 COPY --from=build --chown=www-data:www-data /var/www/html /var/www/html
 COPY deploy/apache/forwarded-https.conf /etc/apache2/conf-enabled/forwarded-https.conf
+COPY deploy/docker/sklep/mpm-prefork.conf /etc/apache2/mods-available/mpm_prefork.conf
 COPY deploy/config /opt/prestashop-config
 COPY deploy/dane /opt/dane
 COPY deploy/docker/sklep/start.sh deploy/docker/sklep/parameters.php /opt/start/

@@ -57,7 +57,23 @@ Pomiary (`docker image ls`, Linux, obrazy bazowe już pobrane):
 - obraz końcowy: 811 MB
 - pierwsze budowanie: 45 s
 
-Skrypt startowy przy każdym uruchomieniu tworzy `parameters.php` ze zmiennych i `/run/secrets/`, czeka na bazę, ustawia domenę, generuje `.htaccess` i uruchamia Apache. Nie wczytuje zrzutu bazy. Klucze sklepu (`cookie_key`, `cookie_iv`, `new_cookie_key`, `secret`) są w secrets, bo ich zmiana wylogowałaby klientów.
+Skrypt startowy przy każdym uruchomieniu tworzy `parameters.php` ze zmiennych i `/run/secrets/`, czeka na bazę, ustawia domenę, generuje `.htaccess` i uruchamia Apache. Nie wczytuje zrzutu bazy. Klucze sklepu (`cookie_key`, `cookie_iv`, `new_cookie_key`, `secret`) są w secrets, bo ich zmiana wylogowałaby klientów. Skrypt podmienia też domenę w szablonach e-maili, bo przy budowaniu wpisuje się do nich `https://localhost`.
+
+Apache ma limit 10 procesów na kontener (`mpm-prefork.conf`), ponieważ każdy proces może zająć połączenie do wspólnej bazy.
+
+### Jednorazowa konfiguracja po wczytaniu zrzutu
+
+Skrypty z `deploy/config/` przy budowaniu zmieniają tylko tymczasową bazę, a zrzut jest od nich starszy. Po wczytaniu zrzutu trzeba więc raz uruchomić je w kontenerze sklepu, razem z pełnym `dopasuj.php`. Bez tego sklep ma slajdy demo i stary układ menu, do panelu nie da się zalogować, a sekrety newslettera są puste.
+
+W powłoce kontenera, z hasłem wpisanym z klawiatury, żeby nie zostało w historii:
+
+```bash
+read -rs ADMIN_PASSWD; export ADMIN_PASSWD ADMIN_MAIL=<adres>
+runuser -g www-data -u www-data -- bash -euc 'php /opt/dane/dopasuj.php
+for s in theme locale taxes payments carriers mail cookies omnibus cms uklad slides; do php /opt/prestashop-config/$s.php; done'
+```
+
+Nie robimy tego przy każdym starcie, bo skrypty nadpisałyby zmiany z panelu.
 
 ## Konsekwencje
 
@@ -65,4 +81,7 @@ Skrypt startowy przy każdym uruchomieniu tworzy `parameters.php` ze zmiennych i
 - na co uważać: moduły i pliki dodane w panelu znikają razem z kontenerem, więc zmiany robimy w repozytorium i budujemy nowy obraz, zrzut bazy i obraz muszą pochodzić z tej samej wersji PrestaShop, PHP 8.1 nie ma już wsparcia, więc skan obrazu może zgłaszać podatności
 - co trzeba zrobić dalej:
   - wolumen na zdjęcia tylko dla `img/p` i `img/m`, żeby nie zasłonić logo i grafik z obrazu (BE-53, BE-54)
-  - publikacja w GHCR (BE-57) i automatyczna inicjalizacja bazy (BE-60)
+  - jednorazowa konfiguracja po wczytaniu zrzutu: ręcznie w BE-58, automatycznie w BE-60
+  - ostateczny limit procesów Apache (BE-69)
+  - sprawdzić obraz na MySQL przed BE-58, testy były na MariaDB 10.11
+  - publikacja w GHCR (BE-57)
