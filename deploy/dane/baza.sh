@@ -20,7 +20,7 @@ HASLO=${DB_PASSWORD_FILE:-/run/secrets/db_password}
 # Suma SHA-256 wczytanego zrzutu. Dzięki niej drugie make init nie nadpisuje bazy (np. kont z testów),
 # a po zmianie sklep.sql.gz w repozytorium wczytuje nową wersję.
 ZNACZNIK=PROJEKT_ZRZUT_SHA256
-# Ta tabela istnieje tylko w trakcie odtwarzania kopii. Gdy została, baza jest niepełna.
+# Ta tabela istnieje tylko w trakcie wczytywania zrzutu albo kopii. Gdy została, baza jest niepełna.
 PRZERWANE=przerwane_odtwarzanie
 # Ten adres zrzut wpisuje zamiast e-maila administratora, a make init (dopasuj.php) zamienia go na ADMIN_MAIL
 ZASLEPKA_EMAIL=admin@example.com
@@ -83,7 +83,25 @@ zrzuc() { "${ZRZUCANIE[@]}" "${POLACZENIE[@]}" --default-character-set=utf8mb4 -
 na_serwerze() { [ -n "${DB_SERVER:-}" ]; }
 
 liczba_tabel() {
-    sql -N -e "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$BAZA'"
+    sql -N -e "SELECT COUNT(*) FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA = '$BAZA' AND TABLE_NAME <> '$PRZERWANE'"
+}
+
+# 1, gdy wczytywanie albo odtwarzanie nie doszło do końca
+slad_przerwania() {
+    sql -N -e "SELECT COUNT(*) FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA = '$BAZA' AND TABLE_NAME = '$PRZERWANE'"
+}
+
+# Niepełnej bazy nie wolno zapisać jako kopii, oznaczyć jako wczytanej ani uznać za nową
+wymagaj_pelnej() {
+    local slad
+    slad=$(slad_przerwania)
+    if [ "$slad" != 0 ]; then
+        echo "BLAD: baza $BAZA jest niepełna, bo wczytywanie albo odtwarzanie nie doszło do końca. Nic nie zmieniam." >&2
+        echo "Odtwórz ją z dobrej kopii (odtworz). Gdy to było pierwsze wczytywanie i kopii nie ma: docs/backup.md." >&2
+        exit 1
+    fi
 }
 
 suma_zrzutu() {
@@ -103,11 +121,30 @@ kompletny() {
     gunzip -t "$1" && [ "$(gunzip -c "$1" | tail -n 1)" = "-- Dump completed" ]
 }
 
-# Takie samo domyślne kodowanie jak w MariaDB z etapu 1. MySQL 8 ma inne (utf8mb4_0900_ai_ci).
-ustaw_kodowanie() {
-    sql -e "ALTER DATABASE \`$BAZA\` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci"
+# Sprawdza na pustej tabeli prawa potrzebne do wczytania, zanim cokolwiek usuniemy.
+# Kodowanie bazy takie jak w MariaDB z etapu 1, bo MySQL 8 ma inne domyślne (utf8mb4_0900_ai_ci).
+przygotuj_serwer() {
+    local proba=proba_praw_$RANDOM
+    if ! sql "$BAZA" -e "
+        ALTER DATABASE \`$BAZA\` CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+        DROP TABLE IF EXISTS $proba;
+        CREATE TABLE $proba (id INT);
+        LOCK TABLES $proba WRITE;
+        ALTER TABLE $proba DISABLE KEYS;
+        INSERT INTO $proba VALUES (1);
+        UNLOCK TABLES;
+        DROP TABLE $proba"; then
+        sql "$BAZA" -e "DROP TABLE IF EXISTS $proba" 2>/dev/null || true
+        echo "BLAD: użytkownik $DB_USER nie ma wszystkich praw do bazy $BAZA. Dane się nie zmieniły." >&2
+        exit 1
+    fi
 }
 
+# SQL, który przerywa połączenie błędem z podanym tekstem, gdy warunek nie jest spełniony
+warunek() { echo "SET @w = IF($1, 'DO 0', 'BLAD: $2'); PREPARE w FROM @w;"; }
+
+# wczytaj_plik PLIK SQL_PRZED SQL_PO: wszystko w jednym połączeniu z blokadą, więc dwa wczytania się nie pomieszają.
+# Blokada znika razem z połączeniem, a tabela $PRZERWANE zostaje, gdy praca nie dojdzie do końca.
 wczytaj_plik() {
     if ! kompletny "$1"; then
         echo "BLAD: $(basename "$1") jest uszkodzony albo niepełny" >&2
@@ -119,20 +156,31 @@ wczytaj_plik() {
     if [ "${KLIENT[0]}" = mysql ]; then
         filtr=(sed '1{/enable the sandbox mode/d}')
     fi
-    gunzip -c "$1" | "${filtr[@]}" | sql "$BAZA"
+    {
+        warunek "GET_LOCK('baza.sh $BAZA', 0) = 1" "inne wczytywanie tej bazy jeszcze trwa"
+        printf '%s\n' "$2" "CREATE TABLE IF NOT EXISTS $PRZERWANE (id INT);"
+        gunzip -c "$1" | "${filtr[@]}" && printf '%s\n' "$3" "DROP TABLE $PRZERWANE;"
+    } | sql "$BAZA"
+}
+
+sql_wersji() {
+    echo "DELETE FROM ps_configuration WHERE name = '$ZNACZNIK';
+        INSERT INTO ps_configuration (name, value, date_add, date_upd) VALUES ('$ZNACZNIK', '$1', NOW(), NOW());"
 }
 
 oznacz() {
-    local suma=${1:-$(suma_zrzutu)}
-    sql "$BAZA" -e "
-        DELETE FROM ps_configuration WHERE name = '$ZNACZNIK';
-        INSERT INTO ps_configuration (name, value, date_add, date_upd) VALUES ('$ZNACZNIK', '$suma', NOW(), NOW());
-        DROP TABLE IF EXISTS $PRZERWANE;"
+    local suma
+    suma=$(suma_zrzutu)
+    wymagaj_pelnej
+    sql "$BAZA" -e "$(sql_wersji "$suma")"
 }
 
 wczytaj() {
-    local suma stara tabele
+    local suma stara tabele pusta=
     suma=$(suma_zrzutu)
+    if na_serwerze; then
+        wymagaj_pelnej
+    fi
     stara=$(wczytany_zrzut)
 
     if [ "$stara" = "$suma" ]; then
@@ -146,18 +194,19 @@ wczytaj() {
             echo "Baza: ma już dane z innej wersji zrzutu ($tabele tabel). Nic nie zmieniam, żeby nie skasować zamówień i klientów."
             return
         fi
-        # Znacznik wersji powstaje na końcu wczytywania, więc jego brak to przerwane wczytywanie lub odtwarzanie albo inny sklep
         if [ "$tabele" != 0 ]; then
-            echo "BLAD: w bazie $BAZA jest $tabele tabel, ale nie ma śladu po pełnym wczytaniu zrzutu. Nic nie zmieniam." >&2
-            echo "To przerwane wczytywanie lub odtwarzanie albo inny sklep. Zrzut wczytuje się tylko do pustej bazy." >&2
+            echo "BLAD: w bazie $BAZA jest $tabele tabel, ale nie ma w niej wersji zrzutu. Nic nie zmieniam." >&2
+            echo "To może być inny sklep. Zrzut wczytuje się tylko do pustej bazy. Jeśli to nasza baza, uruchom: oznacz." >&2
             exit 1
         fi
-        ustaw_kodowanie
+        przygotuj_serwer
+        # Jeszcze raz, już z blokadą: inne wczytywanie mogło się skończyć przed chwilą
+        pusta=$(warunek "(SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$BAZA') = 0" \
+            "baza nie jest już pusta")
     fi
 
     echo "Baza: wczytuję zrzut $(basename "$ZRZUT") ($(du -h "$ZRZUT" | cut -f1))..."
-    wczytaj_plik "$ZRZUT"
-    oznacz "$suma"
+    wczytaj_plik "$ZRZUT" "$pusta" "$(sql_wersji "$suma")"
     echo "Baza: OK"
 }
 
@@ -169,6 +218,8 @@ zrzut() {
         echo "BLAD: zrzut do repozytorium robimy tylko z lokalnego sklepu (make zrzut). Kopię bazy z serwera zapisuje: kopia" >&2
         exit 1
     fi
+
+    wymagaj_pelnej
 
     for tabela in $BEZ_DANYCH; do
         pomin+=("--ignore-table-data=$zrodlo.ps_$tabela")
@@ -240,12 +291,17 @@ sprzataj() { rm -f "$ROBOCZY"; }
 
 # Cała baza, bez pomijania tabel z BEZ_DANYCH. Plik trafia tylko do backups/, nigdy do repozytorium.
 kopia() {
+    if [ -d "$KOPIA" ]; then
+        echo "BLAD: $KOPIA to katalog, a zmienna KOPIA ma być ścieżką pliku" >&2
+        exit 1
+    fi
+    wymagaj_pelnej
     umask 077
     ROBOCZY=$KOPIA.tmp
     trap sprzataj EXIT
     echo "Kopia bazy: zapisuję $BAZA..."
-    if ! zrzuc --skip-dump-date "$BAZA" | gzip > "$ROBOCZY" || ! kompletny "$ROBOCZY"; then
-        echo "BLAD: zrzut bazy jest niepełny" >&2
+    if ! zrzuc --skip-dump-date "$BAZA" | gzip > "$ROBOCZY" || ! kompletny "$ROBOCZY" || ! zrzut_sklepu "$ROBOCZY"; then
+        echo "BLAD: kopia jest niepełna albo $BAZA to nie jest baza sklepu. Poprzednia kopia zostaje." >&2
         exit 1
     fi
     # Dopiero sprawdzona kopia zastępuje poprzednią
@@ -253,24 +309,35 @@ kopia() {
     echo "Kopia bazy: OK, $KOPIA ($(du -h "$KOPIA" | cut -f1))"
 }
 
-# Na serwerze nie mamy prawa usunąć i założyć bazy, więc usuwamy z niej same tabele
-usun_tabele() {
-    {
-        echo "SET FOREIGN_KEY_CHECKS = 0;"
-        sql -N -e "SELECT CONCAT('DROP TABLE \`', TABLE_NAME, '\`;') FROM information_schema.TABLES
-            WHERE TABLE_SCHEMA = '$BAZA' AND TABLE_TYPE = 'BASE TABLE' AND TABLE_NAME <> '$PRZERWANE'"
-    } | sql "$BAZA"
+# Na serwerze nie mamy prawa usunąć i założyć bazy, więc usuwamy z niej tabele i widoki
+sql_usuwania() {
+    echo "CREATE TABLE IF NOT EXISTS $PRZERWANE (id INT); SET FOREIGN_KEY_CHECKS = 0;"
+    sql -N -e "SELECT CONCAT('DROP ', IF(TABLE_TYPE = 'VIEW', 'VIEW', 'TABLE'), ' IF EXISTS \`', TABLE_NAME, '\`;')
+        FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$BAZA' AND TABLE_NAME <> '$PRZERWANE'"
 }
 
-zacznij_odtwarzanie() { sql "$BAZA" -e "CREATE TABLE IF NOT EXISTS $PRZERWANE (id INT)"; }
+# Zrzut innej, pustej albo niepełnej bazy też kończy się "-- Dump completed",
+# a USE i CREATE DATABASE zapisałyby dane poza $BAZA.
+# grep -c, a nie -q, z tego samego powodu co w zrzut()
+zrzut_sklepu() {
+    local nasze obce
+    nasze=$(gunzip -c "$1" | grep -cE '^CREATE TABLE `ps_(configuration|orders)` ' || true)
+    obce=$(gunzip -c "$1" | grep -ciE "^[[:space:]]*(USE|CREATE DATABASE)[[:space:]\`]|^CREATE TABLE \`$PRZERWANE\`" || true)
+    [ "$nasze" = 2 ] && [ "$obce" = 0 ]
+}
 
 odtworz() {
-    local kodowanie tabele
+    local kodowanie przed slad tabele
     ROBOCZY=$(mktemp)
     trap sprzataj EXIT
     cat > "$ROBOCZY"
     if ! kompletny "$ROBOCZY"; then
         echo "BLAD: zrzut bazy w kopii jest uszkodzony albo niepełny. Baza sklepu się nie zmieniła." >&2
+        exit 1
+    fi
+    if ! zrzut_sklepu "$ROBOCZY"; then
+        echo "BLAD: to nie jest pełna kopia bazy sklepu: brakuje tabel ps_configuration i ps_orders, plik wybiera inną bazę" >&2
+        echo "(USE, CREATE DATABASE) albo powstał z niepełnej bazy. Baza sklepu się nie zmieniła." >&2
         exit 1
     fi
 
@@ -280,22 +347,25 @@ odtworz() {
         tabele=$(liczba_tabel)
         if [ "$tabele" != 0 ] && [ "${ZASTAP_BAZE:-}" != "$BAZA" ]; then
             echo "BLAD: baza $BAZA na $DB_SERVER ma już $tabele tabel. Odtworzenie kopii je usunie. Nic nie zmieniam." >&2
-            echo "Najpierw zrób kopię obecnej bazy. Potem potwierdź zmienną ZASTAP_BAZE=$BAZA." >&2
+            slad=$(slad_przerwania)
+            if [ "$slad" = 0 ]; then
+                echo "Najpierw zrób kopię obecnej bazy. Potem potwierdź zmienną ZASTAP_BAZE=$BAZA." >&2
+            else
+                echo "Baza jest niepełna po przerwanym wczytywaniu. Jeśli jest nasza, potwierdź zmienną ZASTAP_BAZE=$BAZA." >&2
+            fi
             exit 1
         fi
         echo "Baza: zastępuję $BAZA na $DB_SERVER kopią ($(du -h "$ROBOCZY" | cut -f1))..."
-        zacznij_odtwarzanie
-        usun_tabele
-        ustaw_kodowanie
+        przygotuj_serwer
+        przed=$(sql_usuwania)
     else
         echo "Baza: zastępuję $BAZA kopią ($(du -h "$ROBOCZY" | cut -f1))..."
         kodowanie=$(sql -N -e "SELECT CONCAT('CHARACTER SET ', DEFAULT_CHARACTER_SET_NAME, ' COLLATE ', DEFAULT_COLLATION_NAME)
             FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = '$BAZA'")
-        sql -e "DROP DATABASE \`$BAZA\`; CREATE DATABASE \`$BAZA\` $kodowanie"
-        zacznij_odtwarzanie
+        przed="DROP DATABASE \`$BAZA\`; CREATE DATABASE \`$BAZA\` $kodowanie;
+USE \`$BAZA\`;"
     fi
-    wczytaj_plik "$ROBOCZY"
-    sql "$BAZA" -e "DROP TABLE $PRZERWANE"
+    wczytaj_plik "$ROBOCZY" "$przed" ""
     echo "Baza: OK"
 
     # make init wczytuje zrzut z repozytorium, gdy w bazie jest inna wersja danych, i zastępuje nim całą bazę.

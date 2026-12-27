@@ -102,7 +102,7 @@ make up
 make restore PLIK=backups/sklep-2026-11-19_231958.tar
 ```
 
-**Kopia nigdy nie trafia do repozytorium**, bo ma dane osobowe klientów, hasła i klucze sklepu. `backups/` jest w `.gitignore`. Zawartość kopii, sposób odtwarzania i różnica między kopią a eksportem ustawień w [`deploy/config/`](deploy/config/) są w [docs/backup.md](docs/backup.md).
+**Kopia nigdy nie trafia do repozytorium**, bo ma dane osobowe klientów, hasła i klucze sklepu. `backups/` jest w `.gitignore`. Zawartość kopii, sposób odtwarzania, kopia bazy z serwera MySQL i różnica między kopią a eksportem ustawień w [`deploy/config/`](deploy/config/) są w [docs/backup.md](docs/backup.md).
 
 ## Czas odtworzenia
 Pomiar od `make reset` do działającego sklepu z kopii: `make reset`, `make up`, `make restore`. Kopia z pełnymi danymi i jednym zamówieniem, 1,3 GB.
@@ -156,6 +156,8 @@ Playwright uruchamia w kontenerze Chromium, Firefoksa i WebKit po kolei, w trybi
   - Serwer raportu zatrzymasz przez `Ctrl+C`.
 - Raport JUnit znajdzie się w `tests/playwright-report/junit-report.xml`.
 - Zrzuty ekranu przy błędach znajdą się w `tests/test-results/`.
+
+`make test-mysql` - sprawdza wczytywanie, kopię i odtwarzanie bazy na tymczasowym serwerze MySQL 8. Nie wymaga `make up` i nie rusza sklepu.
 
 `make sprawdz` - sprawdza metryki danych sklepu i przy każdej pokazuje wynik oraz `OK` albo `BŁĄD`, gdy dane nie spełniają wymagania.
 

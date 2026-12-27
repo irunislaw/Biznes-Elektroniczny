@@ -10,6 +10,9 @@
 
 # Product photos archive created by make zrzut (over 800 MB)
 deploy/dane/zdjecia.tar
+# Database backups contain customer data. Only the dump without it goes into the image
+deploy/dane/*.sql*
+!deploy/dane/sklep.sql.gz
 
 **/.env
 **/.env.*
