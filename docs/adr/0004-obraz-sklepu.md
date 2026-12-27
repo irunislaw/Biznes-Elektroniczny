@@ -85,7 +85,7 @@ Sekrety kontener czyta z `/run/secrets/<nazwa>`. Nazwy w kontenerze są stałe, 
 |---|---|
 | `db_password` | hasło użytkownika bazy |
 | `cookie_key` | `openssl rand -hex 28` |
-| `cookie_iv` | `openssl rand -hex 4` |
+| `cookie_iv` | `openssl rand -hex 16` |
 | `secret` | `openssl rand -hex 28` |
 | `new_cookie_key` | klucz biblioteki Defuse, losowy ciąg nie zadziała |
 
@@ -109,10 +109,10 @@ runuser -g www-data -u www-data -- bash -euc 'php /opt/dane/dopasuj.php
 for s in theme locale taxes payments carriers mail cookies omnibus cms uklad slides; do php /opt/prestashop-config/$s.php; done'
 ```
 
-Potem trzeba wymienić **wszystkie** kontenery sklepu na nowe, także ten, w którym działały skrypty. Każdy ma własny `var/cache`, więc pozostałe repliki nadal pokazywałyby stare menu i slajdy demo. Nowy kontener startuje z pustym cache. Na klastrze robi to człowiek, po sprawdzeniu nazwy stacku:
+Potem trzeba wymienić **wszystkie** kontenery sklepu na nowe, także ten, w którym działały skrypty. Każdy ma własny `var/cache`, więc pozostałe repliki nadal pokazywałyby stare menu i slajdy demo. Nowy kontener startuje z pustym cache. Na klastrze robi to człowiek. Klaster jest wspólny, więc wpisujemy pełną nazwę naszej usługi, bez zmiennej, i sprawdzamy ją przed uruchomieniem (`<NR>` to numer z przydzielonej nazwy stacku):
 
 ```bash
-docker service update --force "${STACK}_prestashop"
+docker service update --force "BE_<NR>_prestashop"
 ```
 
 Konfiguracji nie uruchamiamy przy każdym starcie, bo skrypty nadpisałyby zmiany z panelu.
