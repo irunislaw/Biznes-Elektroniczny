@@ -50,3 +50,4 @@ Oprócz zmiennych i sekretów z [ADR-0004](0004-obraz-sklepu.md#zmienne-i-sekret
   - baza wczytana ręcznie dostaje domenę i konfigurację, ale nie konto administratora ([ADR-0004](0004-obraz-sklepu.md#jednorazowa-konfiguracja-po-wczytaniu-zrzutu))
   - nowy skrypt w `deploy/config/` trzeba dopisać do `configure.sh` i `deploy/scripts/init.sh`
 - `make test-init` sprawdza wszystkie stany na MySQL 5.7.41, razem z zabiciem kontenera i dwoma kontenerami naraz. Nigdy nie uruchamiamy go na klastrze
+- pomiar na lokalnym Swarmie, ze `stack.yaml`, limitem 1 CPU i 1 GB, MySQL 5.7.41 i archiwum `dane-v5` z GitHuba: pusty stack gotowy po 7 min 54 s, z czego miniatury ok. 7 min, najwyższe zmierzone użycie pamięci 254 MB. Na klastrze czas może być inny, bo zdjęcia są na dysku NFS

@@ -58,10 +58,10 @@ docker stack config -c deploy/stack.yaml > /dev/null   # sprawdza plik i zmienne
 docker stack deploy -c deploy/stack.yaml "$STACK"
 docker stack services "$STACK"                         # wszystkie usługi 1/1
 docker stack ps "$STACK" --no-trunc                    # powód, gdy usługa nie wstaje
-docker service logs --tail 50 "${STACK}_prestashop"    # numer kroku i czas inicjalizacji
+docker service logs --tail 50 <ID>                     # numer kroku i czas inicjalizacji
 ```
 
-W trakcie inicjalizacji usługa `prestashop` ma stan 0/1, a nginx zwraca błąd 502. Gdy zrzut wczytano ręcznie, potrzebna jest jeszcze jednorazowa konfiguracja z [ADR-0004](adr/0004-obraz-sklepu.md#jednorazowa-konfiguracja-po-wczytaniu-zrzutu). `ADMIN_MAIL` jest już w kontenerze, a zamiast wpisywać hasło można użyć sekretu: `export ADMIN_PASSWD="$(cat /run/secrets/admin_password)"`.
+W trakcie inicjalizacji usługa `prestashop` ma stan 0/1, a nginx zwraca błąd 502. `<ID>` to identyfikator zadania sklepu z `docker stack ps`. Dopóki sklep nie przejdzie healthchecku, `docker service logs` z nazwą usługi nic nie pokazuje. Gdy zrzut wczytano ręcznie, potrzebna jest jeszcze jednorazowa konfiguracja z [ADR-0004](adr/0004-obraz-sklepu.md#jednorazowa-konfiguracja-po-wczytaniu-zrzutu). `ADMIN_MAIL` jest już w kontenerze, a zamiast wpisywać hasło można użyć sekretu: `export ADMIN_PASSWD="$(cat /run/secrets/admin_password)"`.
 
 Obraz Mailpita kopiujemy do GHCR bez zmian: `docker buildx imagetools create -t ghcr.io/irunislaw/biznes-elektroniczny/mailpit:v1.31 axllent/mailpit:v1.31`.
 
