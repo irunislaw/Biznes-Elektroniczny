@@ -69,7 +69,9 @@ foreach ($zdjecia as $zdjecie) {
             continue;
         }
 
-        if (!ImageManager::resize("$sciezka.jpg", $miniatura, (int) $typ['width'], (int) $typ['height'], 'jpg')) {
+        // Nazwę dostaje dopiero cała miniatura. Uciętą po zabiciu procesu następne uruchomienie uznałoby za gotową.
+        if (!ImageManager::resize("$sciezka.jpg", "$miniatura.tmp", (int) $typ['width'], (int) $typ['height'], 'jpg')
+            || !rename("$miniatura.tmp", $miniatura)) {
             throw new RuntimeException("Nie udalo sie utworzyc miniatury $miniatura");
         }
         ++$miniatury;

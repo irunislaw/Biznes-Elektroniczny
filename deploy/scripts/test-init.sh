@@ -1,7 +1,7 @@
 #!/bin/bash
 # make test-init: sprawdza automatyczną inicjalizację (deploy/docker/sklep/init.php) na lokalnym MySQL,
 # w tej samej wersji co na klastrze, zwykłym użytkownikiem i z hasłami w /run/secrets/.
-#  1. pusta baza, kontener zabity w trakcie wczytywania zrzutu i drugi raz w trakcie zdjęć,
+#  1. pusta baza, kontener zabity w trakcie wczytywania zrzutu, pobierania zdjęć i tworzenia miniatur,
 #  2. dwa kontenery naraz kończą przerwaną inicjalizację,
 #  3. drugie uruchomienie nic nie zmienia, a nowa wersja konfiguracji nie rusza danych,
 #  4. baza z danymi bez stanu inicjalizacji, przerwane odtwarzanie, cudza baza i brak połączenia: nic nie ginie.
@@ -76,6 +76,7 @@ liczniki() {
         (SELECT MD5(passwd) FROM ps_employee LIMIT 1)"
     docker run --rm -v "$P-p:/p:ro" -v "$P-m:/m:ro" --entrypoint sh "$SKLEP_IMAGE" -c 'find /p /m -name "*.jpg" | wc -l'
 }
+miniatury() { docker run --rm -v "$P-p:/p:ro" --entrypoint sh "$SKLEP_IMAGE" -c 'find /p -name "*-*.jpg" | wc -l'; }
 bez_zmian() { [ "$(liczniki)" = "$przed" ] || blad "$1: dane się zmieniły. Było: $przed, jest: $(liczniki)"; echo "OK, dane bez zmian: $1"; }
 na_strone() { zapytaj "SELECT value FROM ps_configuration WHERE name = 'PS_PRODUCTS_PER_PAGE'"; }
 stan() { zapytaj "SELECT stan FROM inicjalizacja_sklepu"; }
@@ -116,7 +117,7 @@ docker run --rm --entrypoint php "$SKLEP_IMAGE" -r 'require "/var/www/html/vendo
 # Odmowa trwa 2 minuty (czekanie na bazę), więc sprawdzamy ją na końcu
 uruchom zlehaslo -e DB_USER=nie_ma_takiego
 
-krok "1/4 Pusta baza, kontener zabity dwa razy"
+krok "1/4 Pusta baza, kontener zabity trzy razy"
 uruchom sklep1
 czekaj_na_log sklep1 "wczytuję zrzut"
 for _ in $(seq 100); do
@@ -134,7 +135,15 @@ sleep 3
 docker kill "$P-sklep1" >/dev/null
 [ "$(stan)" = "w toku" ] || blad "po zabiciu kontenera stan to nie: w toku"
 [ "$(dziennik sklep1 | grep -cF "Zdjęcia z archiwum: OK" || true)" = 0 ] || blad "zdjęcia zdążyły się rozpakować, test niczego nie sprawdza"
-echo "OK, zabity w trakcie zdjęć"
+echo "OK, zabity w trakcie pobierania zdjęć"
+
+uruchom sklep1
+czekaj_na_log sklep1 "Uzupełniam brakujące"
+sleep 5
+docker kill "$P-sklep1" >/dev/null
+[ "$(stan)" = "w toku" ] || blad "po zabiciu kontenera stan to nie: w toku"
+gotowe=$(miniatury)
+echo "OK, zabity w trakcie miniatur, gotowych: $gotowe"
 
 krok "2/4 Dwa kontenery naraz kończą inicjalizację"
 uruchom sklep1
@@ -143,6 +152,10 @@ czekaj_na_sklep sklep1
 czekaj_na_sklep sklep2
 [ "$(stan)" = gotowe ] || blad "stan po inicjalizacji: $(stan)"
 [ "$({ dziennik sklep1; dziennik sklep2; } | grep -cF "Przerwana inicjalizacja")" = 1 ] || blad "inicjalizację robił nie dokładnie jeden kontener"
+[ "$({ dziennik sklep1; dziennik sklep2; } | grep -cF "Archiwum zdjęć jest już rozpakowane")" = 1 ] || blad "archiwum pobrało się drugi raz"
+[ "$({ dziennik sklep1; dziennik sklep2; } | sed -n 's/.*nowe miniatury \([0-9]*\),.*/\1/p' | awk '{ s += $1 } END { print s }')" \
+    = "$(($(miniatury) - gotowe))" ] || blad "gotowe miniatury powstały drugi raz"
+[ "$(docker exec "$P-sklep1" find /var/www/html/img/p -name '*.tmp' | wc -l)" = 0 ] || blad "zostały niedokończone miniatury"
 docker exec -i -e MYSQL_PWD="$HASLO" "$P-mysql" mysql -t --default-character-set=utf8mb4 -u"$BAZA" "$BAZA" \
     < deploy/sprawdz/metryki.sql > "$sekrety/metryki"
 cat "$sekrety/metryki"

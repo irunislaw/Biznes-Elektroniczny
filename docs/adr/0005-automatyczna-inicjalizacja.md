@@ -28,6 +28,7 @@ Stan jest w tabeli `inicjalizacja_sklepu`. Wpis `w toku` powstaje tylko w pustej
 - **Konfiguracja:** obraz zawiera sumę plików z `deploy/config/` i `shop/modules/`. Skrypty działają na istniejącej bazie tylko wtedy, gdy ta suma się zmieniła. Zwykły restart nie nadpisuje więc zmian z panelu, a nowy moduł instaluje się sam. Sama zmiana motywu nie uruchamia konfiguracji.
 - **Hasło administratora:** ustawiane tylko w trakcie inicjalizacji. W istniejącej bazie zostaje to z panelu.
 - **Zdjęcia:** archiwum rozpakowuje się w trakcie pobierania i nie trafia na dysk węzła. Suma SHA-256 jest sprawdzana na końcu, a przy złej sumie zdjęcia pobierają się od nowa.
+- **Przerwanie w trakcie miniatur:** rozpakowane archiwum ma własny znacznik, a miniatura dostaje nazwę dopiero w całości. Następny kontener dorabia więc tylko brakujące, bez ponownego pobierania. Bez tego kontener ubity po `start_period` zaczynałby w kółko od początku.
 - **Miniatury:** domyślnie 2 procesy (`ZDJECIA_PROCESY`), bo `nproc` w kontenerze podaje rdzenie całego węzła, a każdy proces zajmuje pamięć i połączenie z bazą.
 
 ### Dodatkowe ustawienia

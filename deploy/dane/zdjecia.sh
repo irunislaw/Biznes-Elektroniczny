@@ -15,6 +15,7 @@ IMG=/var/www/html/img/p
 IMG_MARKI=/var/www/html/img/m
 SUMA=/opt/dane/zdjecia.sha256
 ZNACZNIK=$IMG/.zdjecia
+ROZPAKOWANE=$IMG/.zdjecia-archiwum
 ARCHIWUM=/tmp/zdjecia.tar
 # Limit z wymagań. Gdy pełne img/p jest większe, archiwum pomija największe typy miniatur,
 # a make init tworzy je z oryginałów.
@@ -31,6 +32,7 @@ jest() {
 oznacz() {
     oczekiwana_suma > "$ZNACZNIK"
     chown www-data:www-data "$ZNACZNIK"
+    rm -f "$ROZPAKOWANE"
 }
 
 # Plik z Releases. Przy prywatnym repozytorium adres ze strony wymaga zalogowania w przeglądarce,
@@ -115,11 +117,16 @@ pobierz() {
 
 # Archiwum ma setki MB. Zabity kontener zostawiłby je na dysku węzła, więc rozpakowujemy je w trakcie pobierania.
 # Sumę znamy dopiero na końcu, dlatego po każdym błędzie zdjęcia są nieoznaczone i następna próba zaczyna od nowa.
+# Miniatury powstają długo, więc przerwanie w ich trakcie nie może wymagać ponownego pobierania.
 strumien() {
     local kolejka=/tmp/zdjecia.fifo plik_sumy=/tmp/zdjecia.suma pid
+    if [ -f "$ROZPAKOWANE" ] && [ "$(cat "$ROZPAKOWANE")" = "$(oczekiwana_suma)" ]; then
+        echo "Archiwum zdjęć jest już rozpakowane"
+        return
+    fi
     : "${ZDJECIA_URL:?brak zmiennej ZDJECIA_URL}"
     echo "Pobieram i rozpakowuję zdjęcia: $ZDJECIA_URL"
-    rm -rf "$ZNACZNIK" "$IMG/marki" "$kolejka"
+    rm -rf "$ZNACZNIK" "$ROZPAKOWANE" "$IMG/marki" "$kolejka"
     find "$IMG" -mindepth 1 -maxdepth 1 -name '[0-9]' -exec rm -rf {} +
 
     mkfifo "$kolejka"
@@ -146,6 +153,7 @@ strumien() {
         chown -R www-data:www-data "$IMG_MARKI"
     fi
     chown -R www-data:www-data "$IMG"
+    oczekiwana_suma > "$ROZPAKOWANE"
     echo "Zdjęcia z archiwum: OK"
 }
 
