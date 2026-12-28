@@ -111,6 +111,9 @@ Pomiar od `make reset` do działającego sklepu z kopii: `make reset`, `make up`
 |---|---|---|---|---|---|---|
 | Michał Irek | Windows 11, Docker Desktop | tak | 7 s | 23 s | 134 s | 164 s (2 min 44 s) |
 
+# Klaster (etap 2)
+Na klastrze Docker Swarm sklep działa z pliku [`deploy/stack.yaml`](deploy/stack.yaml). Zmienne, sekrety, wdrożenie i test na lokalnym Swarmie: [docs/stack.md](docs/stack.md).
+
 # Wygląd sklepu
 Sklep używa motywu potomnego [`shop/themes/gitara`](shop/themes/gitara/) (`parent: classic` w `config/theme.yml`). Szablony, JS i CSS dziedziczy po Classic, a własne style są w [`assets/css/custom.css`](shop/themes/gitara/assets/css/custom.css), ładowanym po CSS Classic. `make init` kopiuje motyw do sklepu i włącza go skryptem [`deploy/config/theme.php`](deploy/config/theme.php), więc nie trzeba niczego klikać w panelu. Po zmianie CSS wystarczy `make init`. Plików motywu w kontenerze nie warto edytować, bo następne `make init` je nadpisze.
 

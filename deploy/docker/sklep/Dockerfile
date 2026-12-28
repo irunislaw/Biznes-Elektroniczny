@@ -28,6 +28,7 @@ COPY --from=build /usr/local/etc/php /usr/local/etc/php
 # Final image. Copying into an empty image leaves out the files deleted in stage 2 (compilers),
 # but also the settings of the PHP image, so they are repeated here.
 FROM scratch
+LABEL org.opencontainers.image.source=https://github.com/irunislaw/Biznes-Elektroniczny
 COPY --from=runtime / /
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     PHP_INI_DIR=/usr/local/etc/php \
