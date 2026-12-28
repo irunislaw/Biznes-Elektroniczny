@@ -2,7 +2,8 @@
 # Zdjęcia produktów w img/p i loga marek w img/m. Uruchamiane w kontenerze prestashop przez deploy/scripts/init.sh i zrzut.sh:
 #   jest              kod 0, gdy w sklepie są już kompletne zdjęcia z tej wersji danych
 #   pobierz           pobiera archiwum z ZDJECIA_URL i rozpakowuje; kod 3, gdy archiwum jest niedostępne
-#   uzupelnij [KAT]   tworzy brakujące oryginały (z KAT/results.json) i miniatury, w kilku procesach naraz
+#   strumien          to samo bez zapisywania archiwum na dysku (automatyczna inicjalizacja na klastrze)
+#   uzupelnij [KAT]  tworzy brakujące oryginały (z KAT/results.json) i miniatury, w kilku procesach naraz
 #   oznacz            zapisuje, że zdjęcia z tej wersji danych są kompletne
 #   archiwum          tworzy /tmp/zdjecia.tar i /tmp/zdjecia.sha256 (make zrzut)
 set -euo pipefail
@@ -112,9 +113,46 @@ pobierz() {
     echo "Zdjęcia z archiwum: OK"
 }
 
+# Archiwum ma setki MB. Zabity kontener zostawiłby je na dysku węzła, więc rozpakowujemy je w trakcie pobierania.
+# Sumę znamy dopiero na końcu, dlatego po każdym błędzie zdjęcia są nieoznaczone i następna próba zaczyna od nowa.
+strumien() {
+    local kolejka=/tmp/zdjecia.fifo plik_sumy=/tmp/zdjecia.suma pid
+    : "${ZDJECIA_URL:?brak zmiennej ZDJECIA_URL}"
+    echo "Pobieram i rozpakowuję zdjęcia: $ZDJECIA_URL"
+    rm -rf "$ZNACZNIK" "$IMG/marki" "$kolejka"
+    find "$IMG" -mindepth 1 -maxdepth 1 -name '[0-9]' -exec rm -rf {} +
+
+    mkfifo "$kolejka"
+    sha256sum < "$kolejka" > "$plik_sumy" &
+    pid=$!
+    # Bez --retry: ponowiona próba dopisałaby początek pliku do już rozpakowanej części.
+    # cat czyta resztę po końcu archiwum, żeby suma objęła cały plik.
+    if ! curl -fsSL --connect-timeout 20 --speed-limit 1000 --speed-time 60 "$ZDJECIA_URL" | tee "$kolejka" \
+        | { tar -xf - -C "$IMG" --no-same-owner && cat > /dev/null; }; then
+        echo "BLAD: nie udało się pobrać albo rozpakować archiwum zdjęć" >&2
+        return 1
+    fi
+    wait "$pid"
+    if [ "$(cut -d' ' -f1 "$plik_sumy")" != "$(oczekiwana_suma)" ]; then
+        echo "BLAD: archiwum spod ZDJECIA_URL nie pasuje do zrzutu bazy (inna suma SHA-256 niż w deploy/dane/zdjecia.sha256)" >&2
+        return 1
+    fi
+    rm -f "$kolejka" "$plik_sumy"
+
+    if [ -d "$IMG/marki" ]; then
+        find "$IMG_MARKI" -maxdepth 1 -type f -name '[0-9]*' -delete
+        cp "$IMG"/marki/* "$IMG_MARKI/"
+        rm -rf "$IMG/marki"
+        chown -R www-data:www-data "$IMG_MARKI"
+    fi
+    chown -R www-data:www-data "$IMG"
+    echo "Zdjęcia z archiwum: OK"
+}
+
 uzupelnij() {
     local procesy czesc=0 pidy=() kod=0 pid
-    procesy=$(nproc)
+    # W kontenerze nproc podaje rdzenie całego węzła, a nie limit CPU, stąd osobna zmienna
+    procesy=${ZDJECIA_PROCESY:-$(nproc)}
     echo "Uzupełniam brakujące zdjęcia i miniatury ($procesy procesów)..."
     while [ "$czesc" -lt "$procesy" ]; do
         php /opt/dane/zdjecia.php "$czesc" "$procesy" "$@" &
@@ -187,8 +225,9 @@ archiwum() {
 case "${1:-}" in
     jest) jest ;;
     pobierz) pobierz ;;
+    strumien) strumien ;;
     uzupelnij) shift; uzupelnij "$@" ;;
     oznacz) oznacz ;;
     archiwum) archiwum ;;
-    *) echo "Użycie: $0 jest|pobierz|uzupelnij [katalog]|oznacz|archiwum" >&2; exit 2 ;;
+    *) echo "Użycie: $0 jest|pobierz|strumien|uzupelnij [katalog]|oznacz|archiwum" >&2; exit 2 ;;
 esac

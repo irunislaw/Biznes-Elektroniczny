@@ -114,6 +114,8 @@ Skrypt najpierw sprawdza plik i prawa użytkownika bazy, a dopiero potem usuwa d
 
 ### Gdy wczytywanie albo odtwarzanie się przerwie
 
+Przerwaną **automatyczną inicjalizację** pustej bazy kontener sklepu kończy sam po restarcie ([ADR-0005](adr/0005-automatyczna-inicjalizacja.md)). Reszta tej części dotyczy poleceń `baza.sh` uruchamianych ręcznie.
+
 Baza jest wtedy niepełna, więc `kopia`, `oznacz` i `wczytaj` kończą się błędem, a kontener sklepu się nie uruchamia. Komunikat „inne wczytywanie tej bazy jeszcze trwa” znaczy, że poprzednie nadal działa i trzeba poczekać. W pozostałych przypadkach (na klastrze te same polecenia `baza.sh`, ale w usłudze, a nie przez `docker run`):
 - gdy jest kopia, powtórz odtworzenie poleceniem z punktu 3,
 - gdy przerwało się **pierwsze** wczytywanie i kopii jeszcze nie ma, użyj zrzutu z obrazu. W poleceniu z punktu 3 zamień ostatni wiersz na:
@@ -122,7 +124,7 @@ Baza jest wtedy niepełna, więc `kopia`, `oznacz` i `wczytaj` kończą się bł
   ```
 - gdy powtórka kończy się błędem `Tablespace ... exists`, padł sam serwer MySQL 5.7 i został po nim plik niedokończonej tabeli. Nie usuwaj bazy ani kopii. Poproś administratora serwera (na klastrze prowadzącego) o usunięcie tego pliku i powtórz odtworzenie.
 
-Tak samo, w jednorazowym kontenerze, uruchamia się pierwsze `wczytaj`, bo z pustą bazą kontener sklepu się nie uruchomi.
+Pierwszego `wczytaj` nie trzeba uruchamiać ręcznie, bo do pustej bazy kontener sklepu sam wczytuje zrzut.
 
 `make test-mysql` sprawdza kopię i odtworzenie na tymczasowym serwerze MySQL 5.7.41, czyli w wersji z klastra.
 

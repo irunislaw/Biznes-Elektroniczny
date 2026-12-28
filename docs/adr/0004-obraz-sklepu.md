@@ -57,7 +57,7 @@ Pomiary (`docker image ls`, Linux, obrazy bazowe już pobrane):
 - obraz końcowy: 910 MB (811 MB bez klienta bazy)
 - pierwsze budowanie: 45 s
 
-Skrypt startowy przy każdym uruchomieniu tworzy `parameters.php` ze zmiennych i `/run/secrets/`, czeka na bazę, ustawia domenę, generuje `.htaccess` i uruchamia Apache. Nie wczytuje zrzutu bazy. Klucze sklepu (`cookie_key`, `cookie_iv`, `new_cookie_key`, `secret`) są w secrets, bo ich zmiana wylogowałaby klientów. Skrypt podmienia też domenę w szablonach e-maili, bo przy budowaniu wpisuje się do nich `https://localhost`.
+Skrypt startowy przy każdym uruchomieniu tworzy `parameters.php` ze zmiennych i `/run/secrets/`, czeka na bazę, ustawia domenę, generuje `.htaccess` i uruchamia Apache. Zrzut wczytuje tylko do pustej bazy ([ADR-0005](0005-automatyczna-inicjalizacja.md)). Klucze sklepu (`cookie_key`, `cookie_iv`, `new_cookie_key`, `secret`) są w secrets, bo ich zmiana wylogowałaby klientów. Skrypt podmienia też domenę w szablonach e-maili, bo przy budowaniu wpisuje się do nich `https://localhost`.
 
 Apache ma limit 10 procesów na kontener (`mpm-prefork.conf`), ponieważ każdy proces może zająć połączenie do wspólnej bazy.
 
@@ -99,6 +99,8 @@ Czterech kluczy sklepu nie zmieniamy po uruchomieniu, bo wylogowałoby to klient
 
 ### Jednorazowa konfiguracja po wczytaniu zrzutu
 
+**Potrzebna tylko po ręcznym wczytaniu zrzutu.** Do pustej bazy kontener sam wczytuje zrzut i ją konfiguruje ([ADR-0005](0005-automatyczna-inicjalizacja.md)).
+
 Skrypty z `deploy/config/` przy budowaniu zmieniają tylko tymczasową bazę, a zrzut jest od nich starszy. Po wczytaniu zrzutu trzeba więc raz uruchomić je w kontenerze sklepu, razem z pełnym `dopasuj.php`. Bez tego sklep ma slajdy demo i stary układ menu, do panelu nie da się zalogować, a sekrety newslettera są puste.
 
 W powłoce kontenera, z hasłem wpisanym z klawiatury, żeby nie zostało w historii:
@@ -115,7 +117,7 @@ Potem trzeba wymienić **wszystkie** kontenery sklepu na nowe, także ten, w kt�
 docker service update --force "BE_<NR>_prestashop"
 ```
 
-Konfiguracji nie uruchamiamy przy każdym starcie, bo skrypty nadpisałyby zmiany z panelu.
+Konfiguracji nie uruchamiamy przy każdym starcie, bo skrypty nadpisałyby zmiany z panelu. Kontener robi to sam tylko wtedy, gdy w obrazie zmieniła się jej wersja.
 
 ## Konsekwencje
 

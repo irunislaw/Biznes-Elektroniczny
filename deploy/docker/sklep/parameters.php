@@ -1,5 +1,5 @@
 <?php
-// Waits for the database and writes app/config/parameters.php from environment variables
+// Loaded by init.php. Waits for the database and writes app/config/parameters.php from environment variables
 // and Docker secrets. The keys must stay the same between starts, a change logs customers out.
 
 const TARGET = '/var/www/html/app/config/parameters.php';
@@ -73,12 +73,6 @@ while (true) {
         echo 'Czekam na baze... (' . $e->getMessage() . ")\n";
         sleep(3);
     }
-}
-
-try {
-    $db->query('SELECT 1 FROM ps_shop_url LIMIT 1');
-} catch (PDOException $e) {
-    fail('nie mozna odczytac tabel sklepu (czy zrzut jest wczytany?): ' . $e->getMessage());
 }
 
 // PrestaShop reads % as the start of a Symfony parameter
