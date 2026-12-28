@@ -51,16 +51,17 @@ rm -r "$k"
 
 ## Wdrożenie
 
-Przed pierwszym wdrożeniem muszą istnieć foldery `img-p`, `img-m`, `upload` i `download` w `DANE_DIR`, a w bazie musi być wczytany zrzut. Bez zrzutu kontener sklepu kończy się błędem i startuje od nowa.
+Przed pierwszym wdrożeniem muszą istnieć foldery `img-p`, `img-m`, `upload` i `download` w `DANE_DIR`, a baza musi być pusta. Kontener sklepu sam wczytuje do niej zrzut, pobiera zdjęcia i konfiguruje sklep ([ADR-0005](adr/0005-automatyczna-inicjalizacja.md)). Do bazy, w której są już tabele, niczego nie wczytuje.
 
 ```bash
 docker stack config -c deploy/stack.yaml > /dev/null   # sprawdza plik i zmienne
 docker stack deploy -c deploy/stack.yaml "$STACK"
 docker stack services "$STACK"                         # wszystkie usługi 1/1
 docker stack ps "$STACK" --no-trunc                    # powód, gdy usługa nie wstaje
+docker service logs --tail 50 "${STACK}_prestashop"    # numer kroku i czas inicjalizacji
 ```
 
-Po pierwszym wdrożeniu potrzebna jest jednorazowa konfiguracja z [ADR-0004](adr/0004-obraz-sklepu.md#jednorazowa-konfiguracja-po-wczytaniu-zrzutu). `ADMIN_MAIL` jest już w kontenerze, a zamiast wpisywać hasło można użyć sekretu: `export ADMIN_PASSWD="$(cat /run/secrets/admin_password)"`.
+W trakcie inicjalizacji usługa `prestashop` ma stan 0/1, a nginx zwraca błąd 502. Gdy zrzut wczytano ręcznie, potrzebna jest jeszcze jednorazowa konfiguracja z [ADR-0004](adr/0004-obraz-sklepu.md#jednorazowa-konfiguracja-po-wczytaniu-zrzutu). `ADMIN_MAIL` jest już w kontenerze, a zamiast wpisywać hasło można użyć sekretu: `export ADMIN_PASSWD="$(cat /run/secrets/admin_password)"`.
 
 Obraz Mailpita kopiujemy do GHCR bez zmian: `docker buildx imagetools create -t ghcr.io/irunislaw/biznes-elektroniczny/mailpit:v1.31 axllent/mailpit:v1.31`.
 
@@ -79,9 +80,6 @@ Obraz Mailpita kopiujemy do GHCR bez zmian: `docker buildx imagetools create -t 
    ```bash
    docker run --rm -v /opt/be-test:/d alpine:3 sh -c 'cd /d && mkdir -p img-p img-m upload download'
    ```
-5. Utwórz sekrety i wczytaj zrzut:
-   ```bash
-   docker run --rm -e DB_SERVER -e DB_NAME -e DB_USER -e DB_PASSWD="<hasło>" $R/sklep:test1 bash /opt/dane/baza.sh wczytaj
-   ```
+5. Utwórz sekrety. Zrzut wczyta się sam przy pierwszym starcie.
 6. `docker stack deploy --resolve-image never -c deploy/stack.yaml "$STACK"`. Bez `--resolve-image never` Swarm szuka obrazów w GHCR.
 7. Sprzątanie: `docker stack rm "$STACK"`, a potem `docker swarm leave --force`, które usuwa też sekrety. **Tylko lokalnie, nigdy na klastrze.**
