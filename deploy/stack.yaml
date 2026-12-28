@@ -1,0 +1,169 @@
+# Sklep na klastrze Docker Swarm. Wdrożenie, sekrety i test lokalny: docs/stack.md.
+# Lokalnie pracujemy na deploy/compose.yaml.
+# Nie ma tu db (baza jest na wspólnym serwerze) ani playwright (testy uruchamiamy z laptopa).
+# Zmienne: deploy/stack.env.example. docker stack nie czyta pliku .env, trzeba je wyeksportować.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+# Swarm ignoruje zwykłe restart:, działa tylko deploy.restart_policy
+x-restart: &restart
+  condition: any
+  delay: 5s
+
+# start-first: stary kontener znika dopiero, gdy nowy przejdzie healthcheck. Nieudana aktualizacja sama się cofa.
+x-update: &update
+  order: start-first
+  failure_action: rollback
+  monitor: 30s
+
+services:
+  prestashop:
+    image: ghcr.io/irunislaw/biznes-elektroniczny/sklep:${SKLEP_TAG:?}
+    environment:
+      DB_SERVER: ${DB_SERVER:?}
+      DB_NAME: ${DB_NAME:?}
+      DB_USER: ${DB_USER:?}
+      PS_DOMAIN: ${PS_DOMAIN:?}
+      PS_ENABLE_SSL: "1"
+      ADMIN_MAIL: ${ADMIN_MAIL:?}
+    secrets:
+      - db_password
+      - cookie_key
+      - cookie_iv
+      - new_cookie_key
+      - secret
+      # Do jednorazowej konfiguracji (dopasuj.php). Czyta je tylko root, a nie procesy Apache.
+      - source: admin_password
+        target: admin_password
+        mode: 0400
+    volumes:
+      # Nie całe img/, bo wolumen zasłoniłby logo i grafiki z nowych wersji obrazu (ADR-0004)
+      - img_p:/var/www/html/img/p
+      - img_m:/var/www/html/img/m
+      - upload:/var/www/html/upload
+      - download:/var/www/html/download
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1/zdrowie.php"]
+      interval: 20s
+      # Zapas na obciążony sklep: healthcheck czeka w kolejce razem z klientami (ADR-0004)
+      timeout: 15s
+      retries: 5
+      # Zapas na inicjalizację bazy i zdjęć. Pierwszy udany test i tak od razu kończy ten okres.
+      start_period: 20m
+    logging: *logging
+    deploy:
+      replicas: 1
+      restart_policy: *restart
+      update_config: *update
+      rollback_config:
+        order: start-first
+      # Limity we wszystkich usługach są orientacyjne, dokładne ustali BE-51
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1024M
+
+  nginx:
+    image: ghcr.io/irunislaw/biznes-elektroniczny/nginx:${NGINX_TAG:?}
+    ports:
+      # Jedyny port zespołu. HTTP na tym samym porcie przekierowuje na HTTPS (deploy/docker/nginx/default.conf).
+      - target: 443
+        published: ${SKLEP_PORT:?}
+        protocol: tcp
+        mode: ingress
+    secrets:
+      - tls_cert
+      - source: tls_key
+        target: tls_key
+        mode: 0400
+      # Czytają go procesy nginx, które nie działają jako root, więc bez mode: 0400
+      - poczta_htpasswd
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8081/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging: *logging
+    deploy:
+      replicas: 1
+      restart_policy: *restart
+      update_config: *update
+      rollback_config:
+        order: start-first
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
+
+  # Bez portu na zewnątrz, dostęp tylko przez nginx pod /poczta/. Wiadomości znikają razem z kontenerem.
+  mailpit:
+    image: ghcr.io/irunislaw/biznes-elektroniczny/mailpit:v1.31
+    environment:
+      MP_WEBROOT: poczta
+      MP_MAX_MESSAGES: "500"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging: *logging
+    deploy:
+      replicas: 1
+      restart_policy: *restart
+      # Domyślna kolejność stop-first: dwa Mailpity naraz miałyby różne wiadomości
+      update_config:
+        failure_action: rollback
+        monitor: 30s
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+
+# Foldery zespołu na dysku NFS, widocznym z każdego węzła, więc po przeniesieniu kontenera pliki zostają.
+# Foldery muszą istnieć przed wdrożeniem. Pusty folder Docker wypełnia plikami z obrazu.
+volumes:
+  img_p:
+    driver_opts: { type: none, o: bind, device: "${DANE_DIR:?}/img-p" }
+  img_m:
+    driver_opts: { type: none, o: bind, device: "${DANE_DIR:?}/img-m" }
+  upload:
+    driver_opts: { type: none, o: bind, device: "${DANE_DIR:?}/upload" }
+  download:
+    driver_opts: { type: none, o: bind, device: "${DANE_DIR:?}/download" }
+
+# Sekrety tworzymy ręcznie przed wdrożeniem (docs/stack.md). Sekretu nie da się zmienić,
+# więc nowa wartość to nowy sekret z kolejnym numerem (_v2) i zmiana nazwy tutaj.
+secrets:
+  db_password:
+    external: true
+    name: ${STACK:?}_db_password_v1
+  admin_password:
+    external: true
+    name: ${STACK:?}_admin_password_v1
+  cookie_key:
+    external: true
+    name: ${STACK:?}_cookie_key_v1
+  cookie_iv:
+    external: true
+    name: ${STACK:?}_cookie_iv_v1
+  new_cookie_key:
+    external: true
+    name: ${STACK:?}_new_cookie_key_v1
+  secret:
+    external: true
+    name: ${STACK:?}_secret_v1
+  tls_cert:
+    external: true
+    name: ${STACK:?}_tls_cert_v1
+  tls_key:
+    external: true
+    name: ${STACK:?}_tls_key_v1
+  poczta_htpasswd:
+    external: true
+    name: ${STACK:?}_poczta_htpasswd_v1
