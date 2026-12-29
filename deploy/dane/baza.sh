@@ -283,6 +283,9 @@ UPDATE ps_contact SET email = '$ZASLEPKA_EMAIL';
 -- Sól tokenów i losowa część nazwy eksportu modułu newslettera. make init losuje nowe.
 UPDATE ps_configuration SET value = '' WHERE name IN ('NW_SALT', 'PS_NEWSLETTER_RAND');
 DELETE FROM ps_configuration WHERE name = '$ZNACZNIK';
+
+-- Jest w kopii z klastra. W zrzucie zmieniłaby stan na gotowe w połowie inicjalizacji.
+DROP TABLE IF EXISTS $INICJALIZACJA;
 SQL
 
     echo "Zrzut bazy: zapisuję $wyjscie..."

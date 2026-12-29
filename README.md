@@ -162,7 +162,7 @@ Playwright uruchamia w kontenerze Chromium, Firefoksa i WebKit po kolei, w trybi
 
 `make test-mysql` - sprawdza wczytywanie, kopię i odtwarzanie bazy na tymczasowym serwerze MySQL 5.7.41, czyli w wersji z klastra. Nie wymaga `make up` i nie rusza sklepu.
 
-`make test-init` - sprawdza automatyczną inicjalizację sklepu na klastrze ([ADR-0005](docs/adr/0005-automatyczna-inicjalizacja.md)) na tymczasowym MySQL 5.7.41, ok. 2 min i budowanie obrazu. Nie wymaga `make up` i nie rusza sklepu.
+`make test-init` - sprawdza automatyczną inicjalizację sklepu na klastrze ([ADR-0005](docs/adr/0005-automatyczna-inicjalizacja.md)) na tymczasowym MySQL 5.7.41, ok. 3 min i budowanie obrazu. Nie wymaga `make up` i nie rusza sklepu.
 
 `make sprawdz` - sprawdza metryki danych sklepu i przy każdej pokazuje wynik oraz `OK` albo `BŁĄD`, gdy dane nie spełniają wymagania.
 

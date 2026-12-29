@@ -23,11 +23,12 @@ Stan jest w tabeli `inicjalizacja_sklepu`. Wpis `w toku` powstaje tylko w pustej
 | Tabele sklepu bez stanu | jak `gotowe`. Zrzutu nie wczytujemy |
 | Przerwane `odtworz`, tabele innej aplikacji, błąd bazy | kontener kończy się błędem, dane zostają |
 
-- **Blokada:** jedno połączenie trzyma `GET_LOCK` przez całą inicjalizację. Stan czytamy dopiero po jej zdobyciu, a przed każdym krokiem sprawdzamy, czy nadal ją mamy. Drugi kontener czeka.
+- **Blokada:** jedno połączenie trzyma `GET_LOCK` przez całą inicjalizację. Stan czytamy dopiero po jej zdobyciu, a przed każdym krokiem i co 10 s w jego trakcie sprawdzamy, czy nadal ją mamy. Drugi kontener czeka. Gdy węzeł padnie, serwer zamyka jego połączenie po 60 s bez zapytań (`wait_timeout`) i blokada się zwalnia.
+- **Odtworzenie kopii w trakcie inicjalizacji:** razem z blokadą sprawdzamy, czy stan to nadal `w toku`. `odtworz` usuwa go na początku, więc kontener kończy się błędem i nie zmienia odtworzonych danych.
 - **Osobny stan, a nie `przerwane_odtwarzanie` z `baza.sh`:** ta tabela zostaje także po przerwanym odtwarzaniu kopii z zamówieniami, więc nie wolno na jej podstawie wczytać zrzutu.
-- **Konfiguracja:** obraz zawiera sumę plików z `deploy/config/` i `shop/modules/`. Skrypty działają na istniejącej bazie tylko wtedy, gdy ta suma się zmieniła. Zwykły restart nie nadpisuje więc zmian z panelu, a nowy moduł instaluje się sam. Sama zmiana motywu nie uruchamia konfiguracji.
+- **Konfiguracja:** obraz zawiera sumę plików z `deploy/config/` i `shop/modules/`. Skrypty działają na istniejącej bazie tylko wtedy, gdy ta suma się zmieniła. Zwykły restart nie nadpisuje więc zmian z panelu, a nowy moduł instaluje się sam. Sama zmiana motywu nie uruchamia konfiguracji. Na czas konfiguracji zapisana suma jest pusta. Gdy nowy obraz padnie w połowie i Swarm wróci do poprzedniego, ten ustawi swoją konfigurację od nowa.
 - **Hasło administratora:** ustawiane tylko w trakcie inicjalizacji. W istniejącej bazie zostaje to z panelu.
-- **Zdjęcia:** archiwum rozpakowuje się w trakcie pobierania i nie trafia na dysk węzła. Suma SHA-256 jest sprawdzana na końcu, a przy złej sumie zdjęcia pobierają się od nowa.
+- **Zdjęcia:** archiwum rozpakowuje się w trakcie pobierania i nie trafia na dysk węzła. Suma SHA-256 jest sprawdzana na końcu, a adres archiwum ze złą sumą zapisujemy w `.zdjecia-zle`, żeby kontener restartowany w kółko nie pobierał go za każdym razem. Gdy brakuje pojedynczych zdjęć, sklep startuje bez nich, z ostrzeżeniem i listą w logach.
 - **Przerwanie w trakcie miniatur:** rozpakowane archiwum ma własny znacznik, a miniatura dostaje nazwę dopiero w całości. Następny kontener dorabia więc tylko brakujące, bez ponownego pobierania. Bez tego kontener ubity po `start_period` zaczynałby w kółko od początku.
 - **Miniatury:** domyślnie 2 procesy (`ZDJECIA_PROCESY`), bo `nproc` w kontenerze podaje rdzenie całego węzła, a każdy proces zajmuje pamięć i połączenie z bazą.
 
@@ -49,5 +50,5 @@ Oprócz zmiennych i sekretów z [ADR-0004](0004-obraz-sklepu.md#zmienne-i-sekret
   - gdy baza ma stan `gotowe`, a folder ze zdjęciami jest pusty, zdjęcia nie pobierają się same, bo skrypt mógłby usunąć zdjęcia dodane w panelu
   - baza wczytana ręcznie dostaje domenę i konfigurację, ale nie konto administratora ([ADR-0004](0004-obraz-sklepu.md#jednorazowa-konfiguracja-po-wczytaniu-zrzutu))
   - nowy skrypt w `deploy/config/` trzeba dopisać do `configure.sh` i `deploy/scripts/init.sh`
-- `make test-init` sprawdza wszystkie stany na MySQL 5.7.41, razem z zabiciem kontenera i dwoma kontenerami naraz. Nigdy nie uruchamiamy go na klastrze
+- `make test-init` sprawdza wszystkie stany na MySQL 5.7.41, razem z zabiciem i zawieszeniem kontenera, dwoma kontenerami naraz i nieudaną konfiguracją. Nigdy nie uruchamiamy go na klastrze
 - pomiar na lokalnym Swarmie, ze `stack.yaml`, limitem 1 CPU i 1 GB, MySQL 5.7.41 i archiwum `dane-v5` z GitHuba: pusty stack gotowy po 7 min 54 s, z czego miniatury ok. 7 min, najwyższe zmierzone użycie pamięci 254 MB. Na klastrze czas może być inny, bo zdjęcia są na dysku NFS

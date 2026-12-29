@@ -13,25 +13,51 @@ const STATE_TABLE = 'inicjalizacja_sklepu';
 const IN_PROGRESS = 'w toku';
 const DONE = 'gotowe';
 const LOCK_WAIT_SECONDS = 1800;
+const CHECK_SECONDS = 10;
+const MISSING_PHOTOS = 2; // exit code of deploy/dane/zdjecia.php
 const AS_WWW_DATA = ['runuser', '-g', 'www-data', '-u', 'www-data', '--'];
 
 $started = time();
 $lock = 'inicjalizacja ' . env('DB_NAME');
 
+// The lock disappears with the connection. Without it another container could work at the same time.
+// The state disappears when somebody restores a backup, and nothing may change the restored data.
+function checkOwnership(): void
+{
+    global $db, $lock, $state;
+    try {
+        $owned = (int) $db->query('SELECT IS_USED_LOCK(' . $db->quote($lock) . ') = CONNECTION_ID()')->fetchColumn() === 1
+            && ($state !== IN_PROGRESS || $db->query('SELECT stan FROM ' . STATE_TABLE)->fetchColumn() === IN_PROGRESS);
+    } catch (PDOException $e) {
+        fail('utracona baza w trakcie inicjalizacji: ' . $e->getMessage());
+    }
+    if (!$owned) {
+        fail('blokada albo stan bazy zmienily sie w trakcie inicjalizacji. Nic wiecej nie zmieniam');
+    }
+}
+
 function step(string $name): void
 {
-    global $db, $lock, $started;
-    // The lock disappears with the connection. Without it another container could work at the same time.
-    if ((int) $db->query('SELECT IS_USED_LOCK(' . $db->quote($lock) . ') = CONNECTION_ID()')->fetchColumn() !== 1) {
-        fail('utracona blokada inicjalizacji');
-    }
+    global $started;
+    checkOwnership();
     printf("\n== %s (%d s)\n", $name, time() - $started);
 }
 
 function run(array $command, array $env = []): int
 {
     $process = proc_open($command, [STDIN, STDOUT, STDERR], $pipes, null, $env + getenv());
-    return $process === false ? 1 : proc_close($process);
+    if ($process === false) {
+        return 1;
+    }
+    $checked = time();
+    while (($status = proc_get_status($process))['running']) {
+        usleep(100000);
+        if (time() - $checked >= CHECK_SECONDS) {
+            checkOwnership();
+            $checked = time();
+        }
+    }
+    return $status['exitcode'];
 }
 
 function mustRun(array $command, array $env = []): void
@@ -72,8 +98,9 @@ function saveState(PDO $db, string $state, string $configVersion): void
     $db->prepare('REPLACE INTO ' . STATE_TABLE . ' VALUES (1, ?, ?)')->execute([$state, $configVersion]);
 }
 
-// The connection is idle during long steps and must not be closed
-$db->exec('SET SESSION wait_timeout = 28800');
+// After a node failure the server does not know that the container is gone. The working container uses
+// the connection every CHECK_SECONDS, so the server can quickly close a dead one and free its lock.
+$db->exec('SET SESSION wait_timeout = 60');
 while ((int) $db->query('SELECT GET_LOCK(' . $db->quote($lock) . ', 10)')->fetchColumn() !== 1) {
     if (time() - $started >= LOCK_WAIT_SECONDS) {
         fail('inny kontener zbyt dlugo trzyma blokade inicjalizacji');
@@ -98,6 +125,7 @@ if ($state !== DONE) {
     echo $state === '' ? "Pusta baza: pelna inicjalizacja\n" : "Przerwana inicjalizacja: dokanczam\n";
     if ($state === '') {
         saveState($db, IN_PROGRESS, '');
+        $state = IN_PROGRESS;
     }
 
     step('1/5 Zrzut bazy');
@@ -109,11 +137,18 @@ if ($state !== DONE) {
     } else {
         mustRun(['bash', '/opt/dane/zdjecia.sh', 'strumien']);
         // Each process needs memory and a connection to the shared database
-        mustRun(
+        $code = run(
             [...AS_WWW_DATA, 'bash', '/opt/dane/zdjecia.sh', 'uzupelnij'],
             ['ZDJECIA_PROCESY' => getenv('ZDJECIA_PROCESY') ?: '2']
         );
-        mustRun(['bash', '/opt/dane/zdjecia.sh', 'oznacz']);
+        if ($code === 0) {
+            mustRun(['bash', '/opt/dane/zdjecia.sh', 'oznacz']);
+        } elseif ($code === MISSING_PHOTOS) {
+            // The next start would not find them either
+            echo "UWAGA: brakuje czesci zdjec (lista wyzej). Sklep wystartuje bez nich\n";
+        } else {
+            fail("kod $code: tworzenie miniatur");
+        }
     }
 
     step('3/5 Administrator');
@@ -140,6 +175,10 @@ if ($state === DONE) {
 if ($current === $configVersion) {
     echo "Bez zmian w tej wersji obrazu\n";
 } else {
+    if ($state === DONE) {
+        // When the configuration fails halfway, the next start repeats it, also in the previous image after a rollback
+        saveState($db, DONE, '');
+    }
     mustRun([...AS_WWW_DATA, 'bash', '/opt/start/configure.sh']);
     // Old menu and slides would stay in the cache of this container
     mustRun(['bash', '-c', 'rm -rf /var/www/html/var/cache/*']);

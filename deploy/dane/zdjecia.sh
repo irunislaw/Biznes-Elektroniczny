@@ -16,6 +16,7 @@ IMG_MARKI=/var/www/html/img/m
 SUMA=/opt/dane/zdjecia.sha256
 ZNACZNIK=$IMG/.zdjecia
 ROZPAKOWANE=$IMG/.zdjecia-archiwum
+ZLE=$IMG/.zdjecia-zle
 ARCHIWUM=/tmp/zdjecia.tar
 # Limit z wymagań. Gdy pełne img/p jest większe, archiwum pomija największe typy miniatur,
 # a make init tworzy je z oryginałów.
@@ -125,8 +126,14 @@ strumien() {
         return
     fi
     : "${ZDJECIA_URL:?brak zmiennej ZDJECIA_URL}"
+    # Swarm uruchamia kontener w kółko, a zła wersja archiwum sama się nie naprawi
+    if [ -f "$ZLE" ] && [ "$(cat "$ZLE")" = "$(oczekiwana_suma) $ZDJECIA_URL" ]; then
+        echo "BLAD: to archiwum było już sprawdzone i nie pasuje do zrzutu bazy. Popraw ZDJECIA_URL" >&2
+        echo "albo, gdy plik pod tym adresem się zmienił, usuń $(basename "$ZLE") z folderu ze zdjęciami." >&2
+        return 1
+    fi
     echo "Pobieram i rozpakowuję zdjęcia: $ZDJECIA_URL"
-    rm -rf "$ZNACZNIK" "$ROZPAKOWANE" "$IMG/marki" "$kolejka"
+    rm -rf "$ZNACZNIK" "$ROZPAKOWANE" "$ZLE" "$IMG/marki" "$kolejka"
     find "$IMG" -mindepth 1 -maxdepth 1 -name '[0-9]' -exec rm -rf {} +
 
     mkfifo "$kolejka"
@@ -141,6 +148,7 @@ strumien() {
     fi
     wait "$pid"
     if [ "$(cut -d' ' -f1 "$plik_sumy")" != "$(oczekiwana_suma)" ]; then
+        echo "$(oczekiwana_suma) $ZDJECIA_URL" > "$ZLE"
         echo "BLAD: archiwum spod ZDJECIA_URL nie pasuje do zrzutu bazy (inna suma SHA-256 niż w deploy/dane/zdjecia.sha256)" >&2
         return 1
     fi
@@ -167,8 +175,9 @@ uzupelnij() {
         pidy+=("$!")
         czesc=$((czesc + 1))
     done
+    # Kod 2 to tylko brak plików. Nie może zasłonić poważniejszego błędu innego procesu.
     for pid in "${pidy[@]}"; do
-        wait "$pid" || kod=$?
+        wait "$pid" || kod=$(($? > kod ? $? : kod))
     done
     return "$kod"
 }
