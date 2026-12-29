@@ -69,7 +69,11 @@ foreach ($zdjecia as $zdjecie) {
             continue;
         }
 
-        if (!ImageManager::resize("$sciezka.jpg", $miniatura, (int) $typ['width'], (int) $typ['height'], 'jpg')) {
+        // Nazwę dostaje dopiero cała miniatura. Uciętą po zabiciu procesu następne uruchomienie uznałoby za gotową.
+        // Przy pełnym dysku imagejpeg() też zwraca true, dlatego sprawdzamy znacznik końca pliku JPEG.
+        if (!ImageManager::resize("$sciezka.jpg", "$miniatura.tmp", (int) $typ['width'], (int) $typ['height'], 'jpg')
+            || substr((string) file_get_contents("$miniatura.tmp"), -2) !== "\xFF\xD9"
+            || !rename("$miniatura.tmp", $miniatura)) {
             throw new RuntimeException("Nie udalo sie utworzyc miniatury $miniatura");
         }
         ++$miniatury;

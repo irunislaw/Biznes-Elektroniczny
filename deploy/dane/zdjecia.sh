@@ -2,7 +2,8 @@
 # Zdjęcia produktów w img/p i loga marek w img/m. Uruchamiane w kontenerze prestashop przez deploy/scripts/init.sh i zrzut.sh:
 #   jest              kod 0, gdy w sklepie są już kompletne zdjęcia z tej wersji danych
 #   pobierz           pobiera archiwum z ZDJECIA_URL i rozpakowuje; kod 3, gdy archiwum jest niedostępne
-#   uzupelnij [KAT]   tworzy brakujące oryginały (z KAT/results.json) i miniatury, w kilku procesach naraz
+#   strumien          to samo bez zapisywania archiwum na dysku (automatyczna inicjalizacja na klastrze)
+#   uzupelnij [KAT]  tworzy brakujące oryginały (z KAT/results.json) i miniatury, w kilku procesach naraz
 #   oznacz            zapisuje, że zdjęcia z tej wersji danych są kompletne
 #   archiwum          tworzy /tmp/zdjecia.tar i /tmp/zdjecia.sha256 (make zrzut)
 set -euo pipefail
@@ -14,6 +15,8 @@ IMG=/var/www/html/img/p
 IMG_MARKI=/var/www/html/img/m
 SUMA=/opt/dane/zdjecia.sha256
 ZNACZNIK=$IMG/.zdjecia
+ROZPAKOWANE=$IMG/.zdjecia-archiwum
+ZLE=$IMG/.zdjecia-zle
 ARCHIWUM=/tmp/zdjecia.tar
 # Limit z wymagań. Gdy pełne img/p jest większe, archiwum pomija największe typy miniatur,
 # a make init tworzy je z oryginałów.
@@ -30,6 +33,7 @@ jest() {
 oznacz() {
     oczekiwana_suma > "$ZNACZNIK"
     chown www-data:www-data "$ZNACZNIK"
+    rm -f "$ROZPAKOWANE"
 }
 
 # Plik z Releases. Przy prywatnym repozytorium adres ze strony wymaga zalogowania w przeglądarce,
@@ -112,17 +116,68 @@ pobierz() {
     echo "Zdjęcia z archiwum: OK"
 }
 
+# Archiwum ma setki MB. Zabity kontener zostawiłby je na dysku węzła, więc rozpakowujemy je w trakcie pobierania.
+# Sumę znamy dopiero na końcu, dlatego po każdym błędzie zdjęcia są nieoznaczone i następna próba zaczyna od nowa.
+# Miniatury powstają długo, więc przerwanie w ich trakcie nie może wymagać ponownego pobierania.
+strumien() {
+    local kolejka=/tmp/zdjecia.fifo plik_sumy=/tmp/zdjecia.suma pid
+    if [ -f "$ROZPAKOWANE" ] && [ "$(cat "$ROZPAKOWANE")" = "$(oczekiwana_suma)" ]; then
+        echo "Archiwum zdjęć jest już rozpakowane"
+        return
+    fi
+    : "${ZDJECIA_URL:?brak zmiennej ZDJECIA_URL}"
+    # Swarm uruchamia kontener w kółko, a zła wersja archiwum sama się nie naprawi
+    if [ -f "$ZLE" ] && [ "$(cat "$ZLE")" = "$(oczekiwana_suma) $ZDJECIA_URL" ]; then
+        echo "BLAD: to archiwum było już sprawdzone i nie pasuje do zrzutu bazy. Popraw ZDJECIA_URL" >&2
+        echo "albo, gdy plik pod tym adresem się zmienił, usuń $(basename "$ZLE") z folderu ze zdjęciami." >&2
+        return 1
+    fi
+    echo "Pobieram i rozpakowuję zdjęcia: $ZDJECIA_URL"
+    rm -rf "$ZNACZNIK" "$ROZPAKOWANE" "$ZLE" "$IMG/marki" "$kolejka"
+    find "$IMG" -mindepth 1 -maxdepth 1 -name '[0-9]' -exec rm -rf {} +
+
+    mkfifo "$kolejka"
+    sha256sum < "$kolejka" > "$plik_sumy" &
+    pid=$!
+    # Bez --retry: ponowiona próba dopisałaby początek pliku do już rozpakowanej części.
+    # cat czyta resztę po końcu archiwum, żeby suma objęła cały plik.
+    if ! curl -fsSL --connect-timeout 20 --speed-limit 1000 --speed-time 60 "$ZDJECIA_URL" | tee "$kolejka" \
+        | { tar -xf - -C "$IMG" --no-same-owner && cat > /dev/null; }; then
+        echo "BLAD: nie udało się pobrać albo rozpakować archiwum zdjęć" >&2
+        return 1
+    fi
+    wait "$pid"
+    if [ "$(cut -d' ' -f1 "$plik_sumy")" != "$(oczekiwana_suma)" ]; then
+        echo "$(oczekiwana_suma) $ZDJECIA_URL" > "$ZLE"
+        echo "BLAD: archiwum spod ZDJECIA_URL nie pasuje do zrzutu bazy (inna suma SHA-256 niż w deploy/dane/zdjecia.sha256)" >&2
+        return 1
+    fi
+    rm -f "$kolejka" "$plik_sumy"
+
+    if [ -d "$IMG/marki" ]; then
+        find "$IMG_MARKI" -maxdepth 1 -type f -name '[0-9]*' -delete
+        cp "$IMG"/marki/* "$IMG_MARKI/"
+        rm -rf "$IMG/marki"
+        chown -R www-data:www-data "$IMG_MARKI"
+    fi
+    chown -R www-data:www-data "$IMG"
+    oczekiwana_suma > "$ROZPAKOWANE"
+    echo "Zdjęcia z archiwum: OK"
+}
+
 uzupelnij() {
     local procesy czesc=0 pidy=() kod=0 pid
-    procesy=$(nproc)
+    # W kontenerze nproc podaje rdzenie całego węzła, a nie limit CPU, stąd osobna zmienna
+    procesy=${ZDJECIA_PROCESY:-$(nproc)}
     echo "Uzupełniam brakujące zdjęcia i miniatury ($procesy procesów)..."
     while [ "$czesc" -lt "$procesy" ]; do
         php /opt/dane/zdjecia.php "$czesc" "$procesy" "$@" &
         pidy+=("$!")
         czesc=$((czesc + 1))
     done
+    # Kod 2 to tylko brak plików. Nie może zasłonić poważniejszego błędu innego procesu.
     for pid in "${pidy[@]}"; do
-        wait "$pid" || kod=$?
+        wait "$pid" || kod=$(($? > kod ? $? : kod))
     done
     return "$kod"
 }
@@ -187,8 +242,9 @@ archiwum() {
 case "${1:-}" in
     jest) jest ;;
     pobierz) pobierz ;;
+    strumien) strumien ;;
     uzupelnij) shift; uzupelnij "$@" ;;
     oznacz) oznacz ;;
     archiwum) archiwum ;;
-    *) echo "Użycie: $0 jest|pobierz|uzupelnij [katalog]|oznacz|archiwum" >&2; exit 2 ;;
+    *) echo "Użycie: $0 jest|pobierz|strumien|uzupelnij [katalog]|oznacz|archiwum" >&2; exit 2 ;;
 esac

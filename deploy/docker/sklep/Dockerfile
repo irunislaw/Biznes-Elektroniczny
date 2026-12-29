@@ -9,7 +9,7 @@ RUN apt-get update \
 COPY deploy/config /opt/prestashop-config
 COPY deploy/dane /opt/dane
 COPY shop /opt/shop
-COPY deploy/docker/sklep/build.sh /opt/build.sh
+COPY deploy/docker/sklep/build.sh deploy/docker/sklep/configure.sh /opt/
 RUN bash /opt/build.sh
 
 # Stage 2: PHP and Apache without compilers. The same PHP version as in stage 1, so the compiled
@@ -43,6 +43,8 @@ COPY deploy/apache/forwarded-https.conf /etc/apache2/conf-enabled/forwarded-http
 COPY deploy/docker/sklep/mpm-prefork.conf /etc/apache2/mods-available/mpm_prefork.conf
 COPY deploy/config /opt/prestashop-config
 COPY deploy/dane /opt/dane
-COPY deploy/docker/sklep/start.sh deploy/docker/sklep/parameters.php /opt/start/
+COPY deploy/docker/sklep/start.sh deploy/docker/sklep/parameters.php deploy/docker/sklep/init.php \
+    deploy/docker/sklep/configure.sh /opt/start/
+COPY --from=build /opt/config-version /opt/start/config-version
 COPY --chown=www-data:www-data deploy/docker/sklep/zdrowie.php /var/www/html/zdrowie.php
 CMD ["bash", "/opt/start/start.sh"]

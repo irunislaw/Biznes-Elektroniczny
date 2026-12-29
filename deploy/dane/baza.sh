@@ -22,6 +22,9 @@ HASLO=${DB_PASSWORD_FILE:-/run/secrets/db_password}
 ZNACZNIK=PROJEKT_ZRZUT_SHA256
 # Ta tabela istnieje tylko w trakcie wczytywania zrzutu albo kopii. Gdy została, baza jest niepełna.
 PRZERWANE=przerwane_odtwarzanie
+# Stan automatycznej inicjalizacji na klastrze (deploy/docker/sklep/init.php). Wpis „w toku” powstaje tylko w pustej
+# bazie i znika, zanim sklep zacznie działać, więc przy nim w bazie na pewno nie ma zamówień ani klientów.
+INICJALIZACJA=inicjalizacja_sklepu
 # Ten adres zrzut wpisuje zamiast e-maila administratora, a make init (dopasuj.php) zamienia go na ADMIN_MAIL
 ZASLEPKA_EMAIL=admin@example.com
 
@@ -84,7 +87,19 @@ na_serwerze() { [ -n "${DB_SERVER:-}" ]; }
 
 liczba_tabel() {
     sql -N -e "SELECT COUNT(*) FROM information_schema.TABLES
-        WHERE TABLE_SCHEMA = '$BAZA' AND TABLE_NAME <> '$PRZERWANE'"
+        WHERE TABLE_SCHEMA = '$BAZA' AND TABLE_NAME NOT IN ('$PRZERWANE', '$INICJALIZACJA')"
+}
+
+# 1, gdy trwa automatyczna inicjalizacja albo została przerwana
+inicjalizacja_w_toku() {
+    local jest
+    jest=$(sql -N -e "SELECT COUNT(*) FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA = '$BAZA' AND TABLE_NAME = '$INICJALIZACJA'")
+    if [ "$jest" = 0 ]; then
+        echo 0
+    else
+        sql -N "$BAZA" -e "SELECT COUNT(*) FROM $INICJALIZACJA WHERE stan = 'w toku'"
+    fi
 }
 
 # 1, gdy wczytywanie albo odtwarzanie nie doszło do końca
@@ -157,6 +172,8 @@ wczytaj_plik() {
         filtr=(sed '1{/enable the sandbox mode/d}')
     fi
     {
+        # Po awarii węzła serwer sam zamknie to połączenie i zwolni blokadę, zamiast czekać godzinami
+        echo "SET SESSION wait_timeout = 60;"
         warunek "GET_LOCK('baza.sh $BAZA', 0) = 1" "inne wczytywanie tej bazy jeszcze trwa"
         printf '%s\n' "$2" "CREATE TABLE IF NOT EXISTS $PRZERWANE (id INT);"
         gunzip -c "$1" | "${filtr[@]}" && printf '%s\n' "$3" "DROP TABLE $PRZERWANE;"
@@ -176,10 +193,13 @@ oznacz() {
 }
 
 wczytaj() {
-    local suma stara tabele pusta=
+    local suma stara tabele pusta='' w_toku=0
     suma=$(suma_zrzutu)
     if na_serwerze; then
-        wymagaj_pelnej
+        w_toku=$(inicjalizacja_w_toku)
+        if [ "$w_toku" = 0 ]; then
+            wymagaj_pelnej
+        fi
     fi
     stara=$(wczytany_zrzut)
 
@@ -188,7 +208,13 @@ wczytaj() {
         return
     fi
 
-    if na_serwerze; then
+    if [ "$w_toku" != 0 ]; then
+        przygotuj_serwer
+        # Usuwa resztki przerwanego wczytywania. Stan sprawdzamy jeszcze raz, już z blokadą.
+        pusta="$(warunek "(SELECT COUNT(*) FROM $INICJALIZACJA WHERE stan = 'w toku') = 1" \
+            "inicjalizacja nie jest już w toku")
+$(sql_usuwania "$INICJALIZACJA")"
+    elif na_serwerze; then
         tabele=$(liczba_tabel)
         if [ "$tabele" != 0 ] && [ -n "$stara" ]; then
             echo "Baza: ma już dane z innej wersji zrzutu ($tabele tabel). Nic nie zmieniam, żeby nie skasować zamówień i klientów."
@@ -201,7 +227,8 @@ wczytaj() {
         fi
         przygotuj_serwer
         # Jeszcze raz, już z blokadą: inne wczytywanie mogło się skończyć przed chwilą
-        pusta=$(warunek "(SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$BAZA') = 0" \
+        pusta=$(warunek "(SELECT COUNT(*) FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA = '$BAZA' AND TABLE_NAME <> '$INICJALIZACJA') = 0" \
             "baza nie jest już pusta")
     fi
 
@@ -258,6 +285,9 @@ UPDATE ps_contact SET email = '$ZASLEPKA_EMAIL';
 -- Sól tokenów i losowa część nazwy eksportu modułu newslettera. make init losuje nowe.
 UPDATE ps_configuration SET value = '' WHERE name IN ('NW_SALT', 'PS_NEWSLETTER_RAND');
 DELETE FROM ps_configuration WHERE name = '$ZNACZNIK';
+
+-- Jest w kopii z klastra. W zrzucie zmieniłaby stan na gotowe w połowie inicjalizacji.
+DROP TABLE IF EXISTS $INICJALIZACJA;
 SQL
 
     echo "Zrzut bazy: zapisuję $wyjscie..."
@@ -296,6 +326,11 @@ kopia() {
         exit 1
     fi
     wymagaj_pelnej
+    # Po odtworzeniu takiej kopii następny start sklepu mógłby zastąpić bazę zrzutem, razem z nowymi zamówieniami
+    if [ "$(inicjalizacja_w_toku)" != 0 ]; then
+        echo "BLAD: trwa inicjalizacja sklepu, w bazie nie ma jeszcze zamówień. Zrób kopię, gdy sklep wystartuje." >&2
+        exit 1
+    fi
     umask 077
     ROBOCZY=$KOPIA.tmp
     trap sprzataj EXIT
@@ -309,11 +344,12 @@ kopia() {
     echo "Kopia bazy: OK, $KOPIA ($(du -h "$KOPIA" | cut -f1))"
 }
 
-# Na serwerze nie mamy prawa usunąć i założyć bazy, więc usuwamy z niej tabele i widoki
+# Na serwerze nie mamy prawa usunąć i założyć bazy, więc usuwamy z niej tabele i widoki, oprócz tabeli $1
 sql_usuwania() {
     echo "CREATE TABLE IF NOT EXISTS $PRZERWANE (id INT); SET FOREIGN_KEY_CHECKS = 0;"
     sql -N -e "SELECT CONCAT('DROP ', IF(TABLE_TYPE = 'VIEW', 'VIEW', 'TABLE'), ' IF EXISTS \`', TABLE_NAME, '\`;')
-        FROM information_schema.TABLES WHERE TABLE_SCHEMA = '$BAZA' AND TABLE_NAME <> '$PRZERWANE'"
+        FROM information_schema.TABLES
+        WHERE TABLE_SCHEMA = '$BAZA' AND TABLE_NAME NOT IN ('$PRZERWANE', '${1:-}')"
 }
 
 # Zrzut innej, pustej albo niepełnej bazy też kończy się "-- Dump completed",
@@ -357,7 +393,9 @@ odtworz() {
         fi
         echo "Baza: zastępuję $BAZA na $DB_SERVER kopią ($(du -h "$ROBOCZY" | cut -f1))..."
         przygotuj_serwer
-        przed=$(sql_usuwania)
+        # Najpierw stan inicjalizacji: przerwane odtwarzanie nie może wyglądać jak przerwana inicjalizacja
+        przed="DROP TABLE IF EXISTS $INICJALIZACJA;
+$(sql_usuwania)"
     else
         echo "Baza: zastępuję $BAZA kopią ($(du -h "$ROBOCZY" | cut -f1))..."
         kodowanie=$(sql -N -e "SELECT CONCAT('CHARACTER SET ', DEFAULT_CHARACTER_SET_NAME, ' COLLATE ', DEFAULT_COLLATION_NAME)

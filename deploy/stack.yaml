@@ -30,13 +30,14 @@ services:
       PS_DOMAIN: ${PS_DOMAIN:?}
       PS_ENABLE_SSL: "1"
       ADMIN_MAIL: ${ADMIN_MAIL:?}
+      ZDJECIA_URL: ${ZDJECIA_URL:?}
     secrets:
       - db_password
       - cookie_key
       - cookie_iv
       - new_cookie_key
       - secret
-      # Do jednorazowej konfiguracji (dopasuj.php). Czyta je tylko root, a nie procesy Apache.
+      # Do inicjalizacji pustej bazy (ADR-0005). Czyta je tylko root, a nie procesy Apache.
       - source: admin_password
         target: admin_password
         mode: 0400
