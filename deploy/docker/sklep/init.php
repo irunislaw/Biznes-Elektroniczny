@@ -175,6 +175,10 @@ if ($state === DONE) {
 }
 if ($current === $configVersion) {
     echo "Bez zmian w tej wersji obrazu\n";
+    // GA_ACCOUNT_ID can change without a new image. The shop must start even when this fails
+    if (run([...AS_WWW_DATA, 'php', '/opt/prestashop-config/analityka.php']) !== 0) {
+        echo "UWAGA: ustawienie Google Analytics sie nie udalo (blad wyzej)\n";
+    }
 } else {
     $previous = rtrim($current, UNFINISHED);
     if ($state === DONE) {

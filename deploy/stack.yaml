@@ -31,6 +31,7 @@ services:
       PS_ENABLE_SSL: "1"
       ADMIN_MAIL: ${ADMIN_MAIL:?}
       ZDJECIA_URL: ${ZDJECIA_URL:?}
+      GA_ACCOUNT_ID: ${GA_ACCOUNT_ID:-}
     secrets:
       - db_password
       - cookie_key
