@@ -849,7 +849,7 @@ def add_image(product_id, image_path):
 
 
 def add_product_images(ps_product_id, image_files):
-    for image_file in image_files:
+    for image_file in image_files[: config.MAX_IMAGES_PER_PRODUCT]:
         add_image(ps_product_id, image_file)
 
 

@@ -37,7 +37,7 @@ Produkty nie są importowane na każdym komputerze. Osoba, która zrobiła impor
 | Co | Gdzie | Rozmiar |
 |---|---|---|
 | zrzut bazy | [`deploy/dane/sklep.sql.gz`](deploy/dane/) w repozytorium | do kilku MB |
-| zdjęcia produktów (`img/p`) i loga marek (`img/m`) | archiwum `zdjecia.tar` w [GitHub Releases](https://github.com/irunislaw/Biznes-Elektroniczny/releases), tag z `ZDJECIA_URL` w `.env.example` (teraz `dane-v5`) | do 1 GB |
+| zdjęcia produktów (`img/p`) i loga marek (`img/m`) | archiwum `zdjecia.tar` w [GitHub Releases](https://github.com/irunislaw/Biznes-Elektroniczny/releases), tag z `ZDJECIA_URL` w `.env.example` (teraz `dane-v6`) | ok. 300 MB |
 | suma SHA-256 archiwum | [`deploy/dane/zdjecia.sha256`](deploy/dane/) w repozytorium | |
 
 Releases to zakładka GitHuba z plikami do pobrania przypiętymi do tagu. Adres archiwum jest w `ZDJECIA_URL` w `.env`.
@@ -52,9 +52,9 @@ Skrypt [`deploy/scripts/init.sh`](deploy/scripts/init.sh):
 
 **Drugie uruchomienie niczego nie psuje.** Zrzut i zdjęcia wczytują się tylko wtedy, gdy w sklepie jest inna wersja danych (suma SHA-256 zrzutu jest zapisana w `ps_configuration`, a suma archiwum w `img/p/.zdjecia`). Konta i zamówienia z testów zostają, a hasło administratora nie jest haszowane od nowa. Po zmianie `sklep.sql.gz` w repozytorium (`git pull`) `make init` wczytuje nową wersję i zastępuje nią bazę. Żeby wrócić do czystych danych, wystarczy `make reset`, `make up` i `make init`.
 
-**Gdy archiwum jest niedostępne** (brak sieci do GitHuba, plik usunięty, prywatne repozytorium bez tokenu), `make init` pobiera zdjęcia z adresów zapisanych przez scraper w `scraper-results/results.json`. Robi to tym samym kodem co scraper (`download_images.py --bez-zapisu` w kontenerze Pythona), więc z tym samym User-Agentem, `robots.txt`, limitem 2 zapytań/s i skalowaniem. Pełny zbiór to ok. 6500 zdjęć, czyli ok. 1 h. Zdjęcia, które już są w `scraper-results/images/`, nie są pobierane. Tą ścieżką nie wracają loga marek (`img/m`): marki są w bazie, ale bez obrazków, dopóki nie uruchomisz importu, który wgra brakujące loga. Import wysyła zdjęcia produktu w kolejności `image_files`, więc zdjęcie na pozycji N w sklepie to N-ty plik z `image_files` produktu o `reference` równym id ze sklepu źródłowego.
+**Gdy archiwum jest niedostępne** (brak sieci do GitHuba, plik usunięty, prywatne repozytorium bez tokenu), `make init` pobiera zdjęcia z adresów zapisanych przez scraper w `scraper-results/results.json`. Robi to tym samym kodem co scraper (`download_images.py --bez-zapisu` w kontenerze Pythona), więc z tym samym User-Agentem, `robots.txt`, limitem 2 zapytań/s i skalowaniem. Pełny zbiór to ok. 6700 zdjęć, czyli ok. 1 h. Zdjęcia, które już są w `scraper-results/images/`, nie są pobierane. Tą ścieżką nie wracają loga marek (`img/m`): marki są w bazie, ale bez obrazków, dopóki nie uruchomisz importu, który wgra brakujące loga. Import wysyła zdjęcia produktu w kolejności `image_files`, więc zdjęcie na pozycji N w sklepie to N-ty plik z `image_files` produktu o `reference` równym id ze sklepu źródłowego.
 
-**Archiwum ma mniej niż 1 GB**, choć pełne `img/p` ma ok. 1,2 GB. `make zrzut` pomija w archiwum największe typy miniatur (zwykle `large_default`), aż archiwum zmieści się w limicie, a `make init` tworzy je z oryginałów. Oryginały są w archiwum zawsze.
+**Archiwum ma mniej niż 1 GB**, a całe `img/` w sklepie ok. 330 MB (2 zdjęcia na produkt, dłuższy bok do 1000 px, JPEG 80). Gdyby przekroczyło limit, `make zrzut` pominie w nim największe typy miniatur, a `make init` utworzy je z oryginałów. Oryginały są w archiwum zawsze.
 
 **Strony informacyjne, stopkę i opis na stronie głównej** ustawia [`deploy/config/cms.php`](deploy/config/cms.php): strony O sklepie, Regulamin, Polityka prywatności, Dostawa i Formy płatności (przy pierwszym uruchomieniu przerabia strony demo instalatora, a stronę `legal-notice` wyłącza), linki w stopce, nazwę i fikcyjny adres sklepu oraz opis na stronie głównej. Treści są w plikach [`deploy/config/cms/`](deploy/config/cms/), np. `regulamin.html` (UTF-8 bez BOM). Po zmianie pliku wystarczy `make init`.
 
@@ -69,7 +69,7 @@ Jeśli repozytorium nie ma na liście (token fine-grained obejmuje tylko repozyt
 Sprawdzenie tokenu (w Git Bash, token nie trafia do historii poleceń):
 ```bash
 read -rs T && curl -s -H "Authorization: Bearer $T" \
-  https://api.github.com/repos/irunislaw/Biznes-Elektroniczny/releases/tags/dane-v5 | grep '"name"'
+  https://api.github.com/repos/irunislaw/Biznes-Elektroniczny/releases/tags/dane-v6 | grep '"name"'
 ```
 Na liście powinno być `"name": "zdjecia.tar"`.
 

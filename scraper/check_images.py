@@ -5,7 +5,7 @@ Uruchomienie z katalogu scraper/:
     python check_images.py --seed 7              # to samo losowanie co poprzednio z tym ziarnem
     python check_images.py --dir ../scraper-results/przyklady   # wszystkie pliki z katalogu
 
-Kod wyjścia 1 oznacza, że któreś zdjęcie łamie limity (brak pliku, nie JPEG, dłuższy bok < 800 px lub > 1600 px,
+Kod wyjścia 1 oznacza, że któreś zdjęcie łamie limity (brak pliku, nie JPEG, dłuższy bok < 800 px lub > 1000 px,
 > 300 KB).
 """
 
