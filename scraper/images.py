@@ -11,7 +11,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 logger = logging.getLogger(__name__)
 
-START_QUALITY = 90
+START_QUALITY = 80
 MIN_QUALITY = 20
 QUALITY_STEP = 5
 # Gdy nawet MIN_QUALITY daje za duży plik, obraz jest zmniejszany o 10% i pętla jakości startuje od nowa

@@ -29,8 +29,8 @@ Uzasadnienie wyboru bibliotek: [ADR-001](../docs/adr/0001-biblioteka-scrapera.md
 - `LOGGING_PATH` - katalog na logi,
 - `IMAGES_PATH` - katalog na zdjęcia (`scraper-results/images/`, w `.gitignore`),
 - `BRAND_LOGOS_PATH` - katalog na loga marek (`scraper-results/images/brands/`),
-- `IMAGE_MAX_SIDE_PX` (1600), `IMAGE_MAX_BYTES` (300 000 B), `IMAGE_MIN_SIDE_PX` (800) - limity zdjęć
-  (dłuższy bok od 800 do 1600 px, plik ≤300 000 B).
+- `IMAGE_MAX_SIDE_PX` (1000), `IMAGE_MAX_BYTES` (300 000 B), `IMAGE_MIN_SIDE_PX` (800) - limity zdjęć
+  (dłuższy bok od 800 do 1000 px, plik ≤300 000 B).
 
 ## Uruchomienie
 Wszystkie polecenia uruchamiaj z katalogu `scraper/`
@@ -157,10 +157,10 @@ zdjęcie i dopisuje przy produkcie `image_files`.
   brakujące zdjęcia, a pozostałym produktom uzupełni `image_files` bez zapytań do sklepu.
   Wyjątek: zapisane zdjęcie z dłuższym bokiem < 800 px (z wersji scrapera sprzed powiększania)
   jest powiększane z pliku na dysku, też bez zapytań do sklepu. Drugie uruchomienie już go nie zmienia.
-- **Skalowanie** (`images.py`, Pillow): dłuższy bok od 800 do 1600 px. Większe zdjęcie jest
-  zmniejszane do 1600 px, a mniejsze powiększane do 800 px (LANCZOS, proporcje zostają, więc
+- **Skalowanie** (`images.py`, Pillow): dłuższy bok od 800 do 1000 px. Większe zdjęcie jest
+  zmniejszane do 1000 px, a mniejsze powiększane do 800 px (LANCZOS, proporcje zostają, więc
   krótszy bok może mieć mniej niż 800 px). Powiększenie nie dodaje szczegółów: najmniejsze zdjęcia
-  (ok. 230 px) są po nim lekko miękkie. JPEG z jakością obniżaną od 90 co 5, aż plik ma ≤300 000 B, czyli ≤300 KB przy
+  (ok. 230 px) są po nim lekko miękkie. JPEG z jakością obniżaną od 80 co 5, aż plik ma ≤300 000 B, czyli ≤300 KB przy
   obu definicjach KB. Gdyby nie wystarczyła nawet jakość 20, obraz jest zmniejszany o 10%
   i próba się powtarza. Przezroczystość zamieniana jest na białe tło, metadane EXIF są usuwane.
 - **Log** `scraper-results/images_RRRR-MM-DD_GG-MM-SS.log`: każde `GET`, wymiary przed i po
@@ -182,7 +182,7 @@ zdjęć (tyle pozwala PDF) o tych samych nazwach co w `images/`.
 `check_images.py` losuje 20 produktów z `results.json` i dla każdego zdjęcia wypisuje wymiary
 w pikselach i rozmiar w KB (1 KB = 1024 B, jak w Eksploratorze Windows). Kod wyjścia 1
 oznacza, że któreś zdjęcie łamie limit (brak pliku, nie JPEG, dłuższy bok < 800 px
-albo > 1600 px, plik > 300 000 B). Podsumowanie podaje najkrótszy i najdłuższy dłuższy bok.
+albo > 1000 px, plik > 300 000 B). Podsumowanie podaje najkrótszy i najdłuższy dłuższy bok.
 
     python check_images.py                                     # 20 losowych produktów
     python check_images.py --seed 123                          # powtórzenie tego samego losowania

@@ -3,6 +3,6 @@
 # Used while the image is built (build.sh) and on the cluster (init.php).
 set -euo pipefail
 
-for script in theme locale taxes payments carriers mail cookies omnibus analityka cms uklad slides; do
+for script in theme images locale taxes payments carriers mail cookies omnibus analityka cms uklad slides; do
     php "/opt/prestashop-config/$script.php"
 done

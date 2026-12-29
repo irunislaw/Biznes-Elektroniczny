@@ -40,6 +40,10 @@ VARIANTS = {
 
 LOGGING_PATH = Path(__file__).parent
 
+# Ile pierwszych zdjęć produktu trafia do sklepu, żeby img/ zmieścił się w 400 MB. Zawsze pierwsze N,
+# bo deploy/dane/zdjecia.php dopasowuje pliki do zdjęć po pozycji.
+MAX_IMAGES_PER_PRODUCT = 2
+
 MAX_WORKERS = 8
 TIMEOUT = 10
 
