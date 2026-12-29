@@ -51,7 +51,7 @@ rm -r "$k"
 
 ## Wdrożenie
 
-**Nie wdrażaj na klaster przed BE-53.** Kontener sam wgrywa zdjęcia na wspólny dysk, a te z `dane-v5` zajmują z miniaturami 1276 MB przy limicie 500 MB na zespół ([klaster.md](klaster.md)). Dlatego `ZDJECIA_URL` w `stack.env.example` jest pusty i `docker stack deploy` kończy się błędem.
+Kontener sam wgrywa zdjęcia na wspólny dysk, a limit na zespół to 500 MB ([klaster.md](klaster.md)). Zdjęcia z `dane-v6` zajmują z miniaturami ok. 300 MB (pomiar na sklepie z Docker Compose, na klastrze jeszcze niesprawdzone). Na przesyłane pliki zostaje reszta limitu.
 
 Przed pierwszym wdrożeniem muszą istnieć foldery `img-p`, `img-m`, `upload` i `download` w `DANE_DIR`, a baza musi być pusta. Kontener sklepu sam wczytuje do niej zrzut, pobiera zdjęcia i konfiguruje sklep ([ADR-0005](adr/0005-automatyczna-inicjalizacja.md)). Do bazy, w której są już tabele, niczego nie wczytuje.
 

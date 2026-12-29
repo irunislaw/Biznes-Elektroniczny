@@ -9,12 +9,12 @@ from conftest import FakeClient
 from images import START_QUALITY, ImageDownloader, resize_image
 from PIL import Image
 
-MAX_SIDE = 1600
+MAX_SIDE = 1000
 MAX_BYTES = 300_000
 
 
 def noisy_photo(width, height, seed=0):
-    """Gradient z szumem: kompresuje się jak zdjęcie, więc przy jakości 90 przekracza 300 KB."""
+    """Gradient z szumem: kompresuje się jak zdjęcie, więc przy wysokiej jakości przekracza 300 KB."""
     gradient = Image.linear_gradient("L").resize((width, height))
     noise = Image.frombytes("L", (width, height), random.Random(seed).randbytes(width * height))
     return Image.merge("RGB", (gradient, noise, Image.blend(gradient, noise, 0.5)))
@@ -36,27 +36,27 @@ def test_large_image_is_scaled_and_compressed():
     original = to_bytes(noisy_photo(4000, 2500), quality=95)
     assert len(original) > MAX_BYTES
 
-    resized = resize_image(original)
+    resized = resize_image(original, max_bytes=100_000)
     img = open_result(resized)
 
     assert img.format == "JPEG"
-    assert img.size == resized.size == (1600, 1000)  # proporcje 8:5 zachowane
+    assert img.size == resized.size == (1000, 625)  # proporcje 8:5 zachowane
     assert resized.original_size == (4000, 2500)
-    assert len(resized.data) <= MAX_BYTES
+    assert len(resized.data) <= 100_000
     assert resized.quality < START_QUALITY  # limit wymusił obniżenie jakości
 
 
 def test_portrait_image_longer_side_is_height():
     resized = resize_image(to_bytes(noisy_photo(1200, 3000)))
-    assert resized.size == (640, 1600)
+    assert resized.size == (400, 1000)
 
 
 def test_incompressible_image_still_fits_limit():
-    """Czysty szum nie mieści się w 300 KB nawet przy najniższej jakości, więc obraz jest dodatkowo zmniejszany."""
+    """Czysty szum nie mieści się w 50 KB nawet przy najniższej jakości, więc obraz jest dodatkowo zmniejszany."""
     noise = Image.frombytes("RGB", (1600, 1600), random.Random(1).randbytes(1600 * 1600 * 3))
-    resized = resize_image(to_bytes(noise, "PNG"))
+    resized = resize_image(to_bytes(noise, "PNG"), max_bytes=50_000)
 
-    assert len(resized.data) <= MAX_BYTES
+    assert len(resized.data) <= 50_000
     assert max(resized.size) < MAX_SIDE
 
 
@@ -167,7 +167,7 @@ def test_check_file_reports_violations(tmp_path):
     png.write_bytes(to_bytes(Image.new("RGB", (500, 500)), "PNG"))
 
     errors = check_file(too_big, MAX_SIDE, MAX_BYTES)["errors"]
-    assert "dłuższy bok 2000 px > 1600 px" in errors
+    assert "dłuższy bok 2000 px > 1000 px" in errors
     assert any("B > 300000 B" in error for error in errors)
 
     result = check_file(png, MAX_SIDE, MAX_BYTES)
