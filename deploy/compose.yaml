@@ -41,6 +41,7 @@ services:
       # make init: archiwum zdjęć z GitHub Releases, token tylko przy prywatnym repozytorium
       ZDJECIA_URL: ${ZDJECIA_URL:-}
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GA_ACCOUNT_ID: ${GA_ACCOUNT_ID:-}
     volumes:
       - shop_data:/var/www/html
       - ./apache/forwarded-https.conf:/etc/apache2/conf-enabled/forwarded-https.conf:ro

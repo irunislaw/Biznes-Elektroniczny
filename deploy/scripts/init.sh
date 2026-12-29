@@ -88,7 +88,8 @@ done
 sklep rm -rf /var/www/html/themes/gitara
 $COMPOSE cp shop/themes/gitara prestashop:/var/www/html/themes/gitara
 sklep chown -R www-data:www-data /var/www/html/themes/gitara
-for skrypt in theme locale taxes payments carriers mail cookies omnibus cms uklad slides; do
+sklep bash /opt/prestashop-config/modul-ga4.sh
+for skrypt in theme locale taxes payments carriers mail cookies omnibus analityka cms uklad slides; do
     sklep php "/opt/prestashop-config/$skrypt.php"
 done
 szablony_maili

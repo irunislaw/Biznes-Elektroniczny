@@ -33,6 +33,7 @@ rm -rf install
 echo "== Modules, theme and data dump"
 cp -r /opt/shop/modules/. modules/
 cp -r /opt/shop/themes/. themes/
+bash /opt/prestashop-config/modul-ga4.sh
 gunzip -c /opt/dane/sklep.sql.gz | mariadb prestashop
 PS_DOMAIN=localhost PS_ENABLE_SSL=1 php /opt/dane/dopasuj.php domena
 
