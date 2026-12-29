@@ -221,10 +221,22 @@ SH
 uruchom sklep1 -v "$sekrety/config-version:/opt/start/config-version:ro" -v "$sekrety/configure.sh:/opt/start/configure.sh:ro"
 odmowa sklep1 "/opt/start/configure.sh"
 [ "$(na_strone)" = 99 ] || blad "konfiguracja nic nie zmieniła, test niczego nie sprawdza"
+# Poprzedni obraz już działał na tej bazie, więc musi wstać, nawet gdy dane z panelu nie pasują też do jego konfiguracji
+uruchom sklep1 -v "$sekrety/configure.sh:/opt/start/configure.sh:ro"
+czekaj_na_sklep sklep1
+[ "$(dziennik sklep1 | grep -cF "UWAGA: konfiguracja" || true)" = 1 ] || blad "brak ostrzeżenia o nieudanej konfiguracji"
+echo "OK, poprzedni obraz działa mimo nieudanej konfiguracji"
 uruchom sklep1
 czekaj_na_sklep sklep1
 bez_zmian "powrót do poprzedniego obrazu"
 [ "$(na_strone)" = 16 ] || blad "po powrocie do poprzedniego obrazu zostały ustawienia z nieudanego"
+
+# Kopia ze stanem „w toku” po odtworzeniu pozwoliłaby wczytać zrzut do bazy z zamówieniami
+zapytaj "UPDATE inicjalizacja_sklepu SET stan = 'w toku'"
+if docker exec "$P-sklep1" bash /opt/dane/baza.sh kopia >/dev/null 2>&1; then blad "kopia powstała w trakcie inicjalizacji"; fi
+zapytaj "UPDATE inicjalizacja_sklepu SET stan = 'gotowe'"
+docker exec "$P-sklep1" bash /opt/dane/baza.sh kopia >/dev/null || blad "kopia gotowego sklepu się nie udała"
+echo "OK, kopia tylko z gotowego sklepu"
 
 krok "4/4 Bazy, których nie wolno ruszyć"
 for zmiana in "DROP TABLE inicjalizacja_sklepu" "DELETE FROM inicjalizacja_sklepu"; do

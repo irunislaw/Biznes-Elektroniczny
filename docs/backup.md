@@ -116,7 +116,9 @@ Skrypt najpierw sprawdza plik i prawa użytkownika bazy, a dopiero potem usuwa d
 
 Przerwaną **automatyczną inicjalizację** pustej bazy kontener sklepu kończy sam po restarcie ([ADR-0005](adr/0005-automatyczna-inicjalizacja.md)). Reszta tej części dotyczy poleceń `baza.sh` uruchamianych ręcznie.
 
-Baza jest wtedy niepełna, więc `kopia`, `oznacz` i `wczytaj` kończą się błędem, a kontener sklepu się nie uruchamia. Komunikat „inne wczytywanie tej bazy jeszcze trwa” znaczy, że poprzednie nadal działa i trzeba poczekać. W pozostałych przypadkach (na klastrze te same polecenia `baza.sh`, ale w usłudze, a nie przez `docker run`):
+W trakcie automatycznej inicjalizacji `kopia` odmawia, bo w bazie nie ma jeszcze zamówień.
+
+Po przerwanym poleceniu baza jest niepełna, więc `kopia`, `oznacz` i `wczytaj` kończą się błędem, a kontener sklepu się nie uruchamia. Komunikat „inne wczytywanie tej bazy jeszcze trwa” znaczy, że poprzednie nadal działa i trzeba poczekać. W pozostałych przypadkach (na klastrze te same polecenia `baza.sh`, ale w usłudze, a nie przez `docker run`):
 - gdy jest kopia, powtórz odtworzenie poleceniem z punktu 3,
 - gdy przerwało się **pierwsze** wczytywanie i kopii jeszcze nie ma, użyj zrzutu z obrazu. W poleceniu z punktu 3 zamień ostatni wiersz na:
   ```bash

@@ -51,6 +51,8 @@ rm -r "$k"
 
 ## Wdrożenie
 
+**Nie wdrażaj na klaster przed BE-53.** Kontener sam wgrywa zdjęcia na wspólny dysk, a te z `dane-v5` zajmują z miniaturami 1276 MB przy limicie 500 MB na zespół ([klaster.md](klaster.md)). Dlatego `ZDJECIA_URL` w `stack.env.example` jest pusty i `docker stack deploy` kończy się błędem.
+
 Przed pierwszym wdrożeniem muszą istnieć foldery `img-p`, `img-m`, `upload` i `download` w `DANE_DIR`, a baza musi być pusta. Kontener sklepu sam wczytuje do niej zrzut, pobiera zdjęcia i konfiguruje sklep ([ADR-0005](adr/0005-automatyczna-inicjalizacja.md)). Do bazy, w której są już tabele, niczego nie wczytuje.
 
 ```bash
@@ -75,7 +77,7 @@ Obraz Mailpita kopiujemy do GHCR bez zmian: `docker buildx imagetools create -t 
    docker build --platform linux/amd64 -t $R/nginx:test1 deploy/docker/nginx
    docker pull axllent/mailpit:v1.31 && docker tag axllent/mailpit:v1.31 $R/mailpit:v1.31
    ```
-3. Uruchom MySQL 5.7.41 poza stackiem, z portem 3306 na hoście. W `.env.stack` ustaw `DB_SERVER=host.docker.internal` (Docker Desktop), `DANE_DIR=/opt/be-test` i tag `test1`.
+3. Uruchom MySQL 5.7.41 poza stackiem, z portem 3306 na hoście. W `.env.stack` ustaw `DB_SERVER=host.docker.internal` (Docker Desktop), `DANE_DIR=/opt/be-test`, tag `test1` i `ZDJECIA_URL` z `.env.example`.
 4. Utwórz foldery w maszynie Dockera. W Git Bash najpierw `export MSYS_NO_PATHCONV=1`:
    ```bash
    docker run --rm -v /opt/be-test:/d alpine:3 sh -c 'cd /d && mkdir -p img-p img-m upload download'

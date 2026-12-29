@@ -172,6 +172,8 @@ wczytaj_plik() {
         filtr=(sed '1{/enable the sandbox mode/d}')
     fi
     {
+        # Po awarii węzła serwer sam zamknie to połączenie i zwolni blokadę, zamiast czekać godzinami
+        echo "SET SESSION wait_timeout = 60;"
         warunek "GET_LOCK('baza.sh $BAZA', 0) = 1" "inne wczytywanie tej bazy jeszcze trwa"
         printf '%s\n' "$2" "CREATE TABLE IF NOT EXISTS $PRZERWANE (id INT);"
         gunzip -c "$1" | "${filtr[@]}" && printf '%s\n' "$3" "DROP TABLE $PRZERWANE;"
@@ -324,6 +326,11 @@ kopia() {
         exit 1
     fi
     wymagaj_pelnej
+    # Po odtworzeniu takiej kopii następny start sklepu mógłby zastąpić bazę zrzutem, razem z nowymi zamówieniami
+    if [ "$(inicjalizacja_w_toku)" != 0 ]; then
+        echo "BLAD: trwa inicjalizacja sklepu, w bazie nie ma jeszcze zamówień. Zrób kopię, gdy sklep wystartuje." >&2
+        exit 1
+    fi
     umask 077
     ROBOCZY=$KOPIA.tmp
     trap sprzataj EXIT

@@ -14,6 +14,7 @@ const IN_PROGRESS = 'w toku';
 const DONE = 'gotowe';
 const LOCK_WAIT_SECONDS = 1800;
 const CHECK_SECONDS = 10;
+const UNFINISHED = '!'; // added to the last complete configuration version while a new one is being applied
 const MISSING_PHOTOS = 2; // exit code of deploy/dane/zdjecia.php
 const AS_WWW_DATA = ['runuser', '-g', 'www-data', '-u', 'www-data', '--'];
 
@@ -94,7 +95,7 @@ function databaseState(PDO $db): string
 function saveState(PDO $db, string $state, string $configVersion): void
 {
     $db->exec('CREATE TABLE IF NOT EXISTS ' . STATE_TABLE
-        . ' (id TINYINT PRIMARY KEY, stan VARCHAR(20) NOT NULL, konfiguracja VARCHAR(64) NOT NULL) ENGINE=InnoDB');
+        . ' (id TINYINT PRIMARY KEY, stan VARCHAR(20) NOT NULL, konfiguracja VARCHAR(80) NOT NULL) ENGINE=InnoDB');
     $db->prepare('REPLACE INTO ' . STATE_TABLE . ' VALUES (1, ?, ?)')->execute([$state, $configVersion]);
 }
 
@@ -175,14 +176,23 @@ if ($state === DONE) {
 if ($current === $configVersion) {
     echo "Bez zmian w tej wersji obrazu\n";
 } else {
+    $previous = rtrim($current, UNFINISHED);
     if ($state === DONE) {
         // When the configuration fails halfway, the next start repeats it, also in the previous image after a rollback
-        saveState($db, DONE, '');
+        saveState($db, DONE, $previous . UNFINISHED);
     }
-    mustRun([...AS_WWW_DATA, 'bash', '/opt/start/configure.sh']);
+    $code = run([...AS_WWW_DATA, 'bash', '/opt/start/configure.sh']);
+    if ($code !== 0 && $previous !== $configVersion) {
+        fail("kod $code: /opt/start/configure.sh");
+    }
     // Old menu and slides would stay in the cache of this container
     mustRun(['bash', '-c', 'rm -rf /var/www/html/var/cache/*']);
-    step('Zapis stanu');
-    saveState($db, DONE, $configVersion);
+    if ($code === 0) {
+        step('Zapis stanu');
+        saveState($db, DONE, $configVersion);
+    } else {
+        // This image has already worked on this database, and there may be nothing older to go back to
+        echo "UWAGA: konfiguracja sie nie udala (blad wyzej). Sklep startuje, nastepny start sprobuje jeszcze raz\n";
+    }
 }
 printf("\nSklep gotowy po %d s\n", time() - $started);
