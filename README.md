@@ -128,6 +128,13 @@ Przy każdym produkcie w promocji sklep pokazuje „Najniższa cena z 30 dni prz
 - **Wyliczenie**: początek obecnej obniżki to chwila, od której w historii obowiązuje obecna cena. Wynik to najniższa cena z 30 dni przed tą chwilą (także cena, która obowiązywała na początku tych 30 dni). Gdy sprzed obniżki nie ma żadnego wpisu, wynikiem jest cena regularna. Tak jest dziś przy wszystkich promocjach, bo promocje powstały razem z produktami przy imporcie.
 - **Ograniczenia**: historia jest dla produktu (domyślnego wariantu), bo warianty nie zmieniają ceny. Promocja z datą początku w przyszłości zostanie zapisana dopiero przy następnej zmianie produktu albo promocji (moduł nie ma zadania cron), a ceny dla grup klientów nie są brane pod uwagę.
 
+# Google Analytics 4
+Zdarzenia (m.in. `view_item`, `add_to_cart`, `begin_checkout`, `purchase`) wysyła oficjalny moduł `ps_googleanalytics` 6.1.0. `make init` i budowanie obrazu pobierają go z GitHuba ze sprawdzeniem sumy SHA-256 ([`modul-ga4.sh`](deploy/config/modul-ga4.sh)), a ustawia go [`analityka.php`](deploy/config/analityka.php).
+
+- **Włączenie lokalnie**: wpisz identyfikator strumienia (`G-...`) jako `GA_ACCOUNT_ID` w `.env`, potem `make up` i `make init`. Pusty wyłącza analitykę. Lokalnie używamy właściwości testowej, żeby nie zaśmiecać danych sklepu z klastra.
+- **Na klastrze**: `GA_ACCOUNT_ID` w `.env.stack` ([docs/stack.md](docs/stack.md)).
+- **DebugView**: motyw nadpisuje [szablon modułu](shop/themes/gitara/modules/ps_googleanalytics/views/templates/hook/ps_googleanalytics.tpl), bo oryginał ma `'debug_mode': false`, a tego parametru nie może być wcale. Tryb debugowania włącza Tag Assistant.
+
 # Scraper
 Scraper zbierający produkty z oryginalnego sklepu znajduje się w katalogu [`scraper/`](scraper/) i działa niezależnie od kontenerów (wymaga Pythona).
 

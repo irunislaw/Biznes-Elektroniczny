@@ -18,6 +18,8 @@ Skopiuj [`deploy/stack.env.example`](../deploy/stack.env.example) do `.env.stack
 set -a; . ./.env.stack; set +a
 ```
 
+`GA_ACCOUNT_ID` to identyfikator strumienia Google Analytics 4 (`G-...`) sklepu na klastrze. Pusty wyłącza analitykę. Po zmianie wystarczy wdrożyć stack ponownie, bez nowego obrazu.
+
 ## Sekrety
 
 Tworzymy je raz, przed pierwszym wdrożeniem, na węźle zarządzającym i po wczytaniu zmiennych. Hasła wpisujemy z klawiatury, żeby nie zostały w historii poleceń.
