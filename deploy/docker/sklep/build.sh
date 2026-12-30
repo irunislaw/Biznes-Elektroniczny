@@ -39,6 +39,7 @@ PS_DOMAIN=localhost PS_ENABLE_SSL=1 php /opt/dane/dopasuj.php domena
 
 echo "== Configuration"
 bash /opt/configure.sh
+php /opt/prestashop-config/analityka.php
 # init.php runs the configuration on an existing database only when this version changes
 find /opt/prestashop-config /opt/shop/modules /opt/configure.sh -type f -print0 | sort -z \
     | xargs -0 sha256sum | sha256sum | cut -d' ' -f1 > /opt/config-version

@@ -204,10 +204,11 @@ czekaj_na_sklep sklep1
 bez_zmian "drugie uruchomienie"
 [ "$(na_strone)" = 12 ] || blad "zwykły restart nadpisał ustawienie z panelu"
 
-# Nowy obraz ma inną wersję konfiguracji
+# Nowy obraz ma inną wersję konfiguracji. Zły identyfikator GA4 nie może jej przerwać.
 zapytaj "UPDATE inicjalizacja_sklepu SET konfiguracja = 'starsza'"
-uruchom sklep1
+uruchom sklep1 -e GA_ACCOUNT_ID=g-zly
 czekaj_na_sklep sklep1
+[ "$(dziennik sklep1 | grep -cF "UWAGA: ustawienie Google Analytics" || true)" = 1 ] || blad "brak ostrzeżenia o złym GA_ACCOUNT_ID"
 bez_zmian "nowa wersja konfiguracji"
 [ "$(na_strone)" = 16 ] || blad "nowa wersja konfiguracji się nie wczytała"
 
