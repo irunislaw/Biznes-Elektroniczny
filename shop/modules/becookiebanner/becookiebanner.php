@@ -15,7 +15,7 @@ class BeCookieBanner extends Module
     {
         $this->name = 'becookiebanner';
         $this->tab = 'front_office_features';
-        $this->version = '1.0.0';
+        $this->version = '1.1.0';
         $this->author = 'Zespol BE';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '8.0.0', 'max' => _PS_VERSION_];
@@ -36,12 +36,12 @@ class BeCookieBanner extends Module
         $this->context->controller->registerStylesheet(
             'module-becookiebanner-style',
             'modules/' . $this->name . '/views/css/becookiebanner.css',
-            ['media' => 'all', 'priority' => 200]
+            ['media' => 'all', 'priority' => 200, 'version' => $this->version]
         );
         $this->context->controller->registerJavascript(
             'module-becookiebanner-script',
             'modules/' . $this->name . '/views/js/becookiebanner.js',
-            ['position' => 'bottom', 'priority' => 200]
+            ['position' => 'bottom', 'priority' => 200, 'version' => $this->version]
         );
     }
 
