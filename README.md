@@ -48,7 +48,7 @@ Skrypt [`deploy/scripts/init.sh`](deploy/scripts/init.sh):
 2. wczytuje zrzut bazy ([`baza.sh wczytaj`](deploy/dane/baza.sh)),
 3. pobiera archiwum zdjęć spod `ZDJECIA_URL`, sprawdza jego sumę SHA-256 i rozpakowuje je do `img/p`, a loga marek do `img/m` ([`zdjecia.sh`](deploy/dane/zdjecia.sh)). Potem tworzy brakujące miniatury w tylu procesach, ile rdzeni ma Docker ([`zdjecia.php`](deploy/dane/zdjecia.php)),
 4. ustawia z `.env` domenę i SSL (`PS_SHOP_DOMAIN`, `PS_SHOP_DOMAIN_SSL`, tabela `ps_shop_url`), bo zrzut ma adres z komputera, na którym powstał. Ustawia też e-mail i hasło administratora (`ADMIN_MAIL`, `ADMIN_PASSWORD`) ([`dopasuj.php`](deploy/dane/dopasuj.php)),
-5. kopiuje moduły [`shop/modules/becookiebanner`](shop/modules/becookiebanner/) (pasek z informacją o cookies) i [`shop/modules/beomnibus`](shop/modules/beomnibus/) (najniższa cena z 30 dni, [Omnibus](#omnibus-najniższa-cena-z-30-dni)) oraz motyw [`shop/themes/gitara`](shop/themes/gitara/) do sklepu, uruchamia skrypty z [`deploy/config/`](deploy/config/) (w tym instalację modułów i włączenie motywu), generuje polskie szablony e-maili, konfiguruje Webservice i czyści cache sklepu.
+5. kopiuje moduły [`shop/modules/becookiebanner`](shop/modules/becookiebanner/) (pasek z informacją o cookies), [`shop/modules/beomnibus`](shop/modules/beomnibus/) (najniższa cena z 30 dni, [Omnibus](#omnibus-najniższa-cena-z-30-dni)) i [`shop/modules/beanalityka`](shop/modules/beanalityka/) ([własne zdarzenia GA4](#własne-zdarzenia)) oraz motyw [`shop/themes/gitara`](shop/themes/gitara/) do sklepu, uruchamia skrypty z [`deploy/config/`](deploy/config/) (w tym instalację modułów i włączenie motywu), generuje polskie szablony e-maili, konfiguruje Webservice i czyści cache sklepu.
 
 **Drugie uruchomienie niczego nie psuje.** Zrzut i zdjęcia wczytują się tylko wtedy, gdy w sklepie jest inna wersja danych (suma SHA-256 zrzutu jest zapisana w `ps_configuration`, a suma archiwum w `img/p/.zdjecia`). Konta i zamówienia z testów zostają, a hasło administratora nie jest haszowane od nowa. Po zmianie `sklep.sql.gz` w repozytorium (`git pull`) `make init` wczytuje nową wersję i zastępuje nią bazę. Żeby wrócić do czystych danych, wystarczy `make reset`, `make up` i `make init`.
 
@@ -135,6 +135,19 @@ Zdarzenia (m.in. `view_item`, `add_to_cart`, `begin_checkout`, `purchase`) wysy�
 - **Na klastrze**: `GA_ACCOUNT_ID` w `.env.stack` ([docs/stack.md](docs/stack.md)).
 - **DebugView**: motyw nadpisuje [szablon modułu](shop/themes/gitara/modules/ps_googleanalytics/views/templates/hook/ps_googleanalytics.tpl), bo oryginał ma `'debug_mode': false`, a tego parametru nie może być wcale. Tryb debugowania włącza Tag Assistant.
 - **Zgoda na cookies**: przy ręcznym ruchu i na pokazie najpierw kliknij „Akceptuję”. Bez zgody zakupy mogą nie pojawić się w raportach. Po kilku zamówieniach sprawdź raport standardowy, nie tylko DebugView.
+
+## Własne zdarzenia
+Wysyła je nasz moduł [`shop/modules/beanalityka`](shop/modules/beanalityka/), który instaluje [`deploy/config/zdarzenia.php`](deploy/config/zdarzenia.php). W GA4 oba są oznaczone jako kluczowe.
+
+| Zdarzenie | Kiedy | Parametry | Gdzie w kodzie |
+|---|---|---|---|
+| `rejestracja_zakonczona` | po założeniu konta, także w trakcie zamówienia (zakup bez konta się nie liczy) | brak | [`registration.tpl`](shop/modules/beanalityka/views/templates/hook/registration.tpl) |
+| `klik_promocja` | po kliknięciu slajdu na stronie głównej | `nazwa_slajdu`, `pozycja`, `adres_docelowy` | [`beanalityka.js`](shop/modules/beanalityka/views/js/beanalityka.js) |
+
+Nowy parametr:
+1. dopisz go w `gtag('event', ...)` w pliku z ostatniej kolumny,
+2. podnieś wersję w [`beanalityka.php`](shop/modules/beanalityka/beanalityka.php), żeby przeglądarki pobrały nowy skrypt, i uruchom `make init`,
+3. w GA4 dodaj wymiar niestandardowy o tej samej nazwie i zakresie „Zdarzenie” (Administracja → Wyświetlanie danych → Definicje niestandardowe). Bez tego parametr widać tylko w DebugView, a nie w raportach.
 
 # Scraper
 Scraper zbierający produkty z oryginalnego sklepu znajduje się w katalogu [`scraper/`](scraper/) i działa niezależnie od kontenerów (wymaga Pythona).

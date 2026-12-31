@@ -51,7 +51,7 @@ class BeAnalityka extends Module
         $this->context->controller->registerJavascript(
             'module-beanalityka-script',
             'modules/' . $this->name . '/views/js/beanalityka.js',
-            ['position' => 'bottom', 'priority' => 200]
+            ['position' => 'bottom', 'priority' => 200, 'version' => $this->version]
         );
     }
 

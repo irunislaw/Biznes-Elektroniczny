@@ -109,7 +109,7 @@ W powłoce kontenera, z hasłem wpisanym z klawiatury, żeby nie zostało w hist
 ```bash
 read -rs ADMIN_PASSWD; export ADMIN_PASSWD ADMIN_MAIL=<adres>
 runuser -g www-data -u www-data -- bash -euc 'php /opt/dane/dopasuj.php
-for s in theme locale taxes payments carriers mail cookies omnibus analityka cms uklad slides; do php /opt/prestashop-config/$s.php; done'
+for s in theme locale taxes payments carriers mail cookies omnibus analityka zdarzenia cms uklad slides; do php /opt/prestashop-config/$s.php; done'
 ```
 
 Potem trzeba wymienić **wszystkie** kontenery sklepu na nowe, także ten, w którym działały skrypty. Każdy ma własny `var/cache`, więc pozostałe repliki nadal pokazywałyby stare menu i slajdy demo. Nowy kontener startuje z pustym cache. Na klastrze robi to człowiek. Klaster jest wspólny, więc wpisujemy pełną nazwę naszej usługi, bez zmiennej, i sprawdzamy ją przed uruchomieniem (`<NR>` to numer z przydzielonej nazwy stacku):

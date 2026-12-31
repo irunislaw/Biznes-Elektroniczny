@@ -24,6 +24,7 @@ if (!Module::isInstalled($moduleName)) {
     if (!$module->registerHook(BeAnalityka::HOOKS)) {
         throw new RuntimeException("Nie udalo sie podpiac modulu $moduleName do hookow");
     }
+    Module::upgradeModuleVersion($moduleName, $module->version);
 }
 
 echo "Zdarzenia GA4 ($moduleName): OK\n";
