@@ -78,7 +78,7 @@ sklep php /opt/dane/dopasuj.php
 
 krok "5/5 Konfiguracja sklepu (deploy/config) i cache"
 # Świeża kopia modułów z repozytorium przy każdym make init.
-for modul in becookiebanner beomnibus; do
+for modul in becookiebanner beomnibus beanalityka; do
     sklep rm -rf "/var/www/html/modules/$modul"
     $COMPOSE cp "shop/modules/$modul" "prestashop:/var/www/html/modules/$modul"
     sklep chown -R www-data:www-data "/var/www/html/modules/$modul"
@@ -89,7 +89,7 @@ sklep rm -rf /var/www/html/themes/gitara
 $COMPOSE cp shop/themes/gitara prestashop:/var/www/html/themes/gitara
 sklep chown -R www-data:www-data /var/www/html/themes/gitara
 sklep bash /opt/prestashop-config/modul-ga4.sh
-for skrypt in theme images locale taxes payments carriers mail cookies omnibus analityka cms uklad slides; do
+for skrypt in theme images locale taxes payments carriers mail cookies omnibus analityka zdarzenia cms uklad slides; do
     sklep php "/opt/prestashop-config/$skrypt.php"
 done
 szablony_maili
