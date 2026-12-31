@@ -137,17 +137,17 @@ Zdarzenia (m.in. `view_item`, `add_to_cart`, `begin_checkout`, `purchase`) wysy�
 - **Zgoda na cookies**: przy ręcznym ruchu i na pokazie najpierw kliknij „Akceptuję”. Bez zgody zakupy mogą nie pojawić się w raportach. Po kilku zamówieniach sprawdź raport standardowy, nie tylko DebugView.
 
 ## Własne zdarzenia
-Wysyła je nasz moduł [`shop/modules/beanalityka`](shop/modules/beanalityka/), który instaluje [`deploy/config/zdarzenia.php`](deploy/config/zdarzenia.php). W GA4 oba są oznaczone jako kluczowe.
+Wysyła je nasz moduł [`shop/modules/beanalityka`](shop/modules/beanalityka/), który instaluje [`deploy/config/zdarzenia.php`](deploy/config/zdarzenia.php). W GA4 oba są oznaczone jako kluczowe, osobno w usłudze testowej i klastrowej.
 
 | Zdarzenie | Kiedy | Parametry | Gdzie w kodzie |
 |---|---|---|---|
-| `rejestracja_zakonczona` | po założeniu konta, także w trakcie zamówienia (zakup bez konta się nie liczy) | brak | [`registration.tpl`](shop/modules/beanalityka/views/templates/hook/registration.tpl) |
+| `rejestracja_zakonczona` | po założeniu konta, także w trakcie zamówienia i przez gościa (sam zakup bez konta się nie liczy) | brak | [`registration.tpl`](shop/modules/beanalityka/views/templates/hook/registration.tpl) |
 | `klik_promocja` | po kliknięciu slajdu na stronie głównej | `nazwa_slajdu`, `pozycja`, `adres_docelowy` | [`beanalityka.js`](shop/modules/beanalityka/views/js/beanalityka.js) |
 
 Nowy parametr:
 1. dopisz go w `gtag('event', ...)` w pliku z ostatniej kolumny,
-2. podnieś wersję w [`beanalityka.php`](shop/modules/beanalityka/beanalityka.php), żeby przeglądarki pobrały nowy skrypt, i uruchom `make init`,
-3. w GA4 dodaj wymiar niestandardowy o tej samej nazwie i zakresie „Zdarzenie” (Administracja → Wyświetlanie danych → Definicje niestandardowe). Bez tego parametr widać tylko w DebugView, a nie w raportach.
+2. podnieś wersję w [`beanalityka.php`](shop/modules/beanalityka/beanalityka.php), żeby przeglądarki pobrały nowy skrypt, i uruchom `make init`. Na klastrze potrzebny jest nowy obraz sklepu,
+3. w obu usługach GA4 dodaj wymiar niestandardowy o tej samej nazwie i zakresie „Zdarzenie” (Administracja → Wyświetlanie danych → Definicje niestandardowe). Bez tego parametr widać tylko w DebugView, a nie w raportach.
 
 # Scraper
 Scraper zbierający produkty z oryginalnego sklepu znajduje się w katalogu [`scraper/`](scraper/) i działa niezależnie od kontenerów (wymaga Pythona).

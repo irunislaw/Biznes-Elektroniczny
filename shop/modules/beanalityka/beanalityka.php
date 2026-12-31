@@ -7,7 +7,12 @@ if (!defined('_PS_VERSION_')) {
 class BeAnalityka extends Module
 {
     private const REGISTRATION_KEY = 'be_rejestracja';
-    public const HOOKS = ['actionCustomerAccountAdd', 'actionFrontControllerSetMedia', 'displayBeforeBodyClosingTag'];
+    public const HOOKS = [
+        'actionCustomerAccountAdd',
+        'actionObjectCustomerUpdateBefore',
+        'actionFrontControllerSetMedia',
+        'displayBeforeBodyClosingTag',
+    ];
 
     public function __construct()
     {
@@ -33,13 +38,38 @@ class BeAnalityka extends Module
     {
         $customer = $params['newCustomer'] ?? null;
 
-        if (!$customer instanceof Customer || $customer->is_guest) {
+        if ($customer instanceof Customer && !$customer->is_guest) {
+            $this->rememberRegistration();
+        }
+    }
+
+    // Gość, który zakłada konto, nie wywołuje actionCustomerAccountAdd: sklep zmienia jego dotychczasowy wpis.
+    public function hookActionObjectCustomerUpdateBefore($params)
+    {
+        $customer = $params['object'] ?? null;
+
+        if (!$customer instanceof Customer
+            || $customer->is_guest
+            || !$this->context->controller instanceof FrontController
+        ) {
             return;
         }
 
-        // Po rejestracji sklep od razu przekierowuje, więc zdarzenie wyśle dopiero następna strona.
+        $wasGuest = Db::getInstance()->getValue(
+            'SELECT is_guest FROM `' . _DB_PREFIX_ . 'customer` WHERE id_customer = ' . (int) $customer->id,
+            false
+        );
+
+        if ($wasGuest) {
+            $this->rememberRegistration();
+        }
+    }
+
+    // Po rejestracji sklep od razu przekierowuje, więc zdarzenie wyśle dopiero następna strona.
+    // Bez write(): sklep sam zapisze ciasteczko, a kolejny nagłówek nie mieści się w limicie nginx (błąd 502).
+    private function rememberRegistration(): void
+    {
         $this->context->cookie->{self::REGISTRATION_KEY} = 1;
-        $this->context->cookie->write();
     }
 
     public function hookActionFrontControllerSetMedia()
