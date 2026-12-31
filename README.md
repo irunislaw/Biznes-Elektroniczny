@@ -134,6 +134,7 @@ Zdarzenia (m.in. `view_item`, `add_to_cart`, `begin_checkout`, `purchase`) wysy�
 - **Włączenie lokalnie**: wpisz identyfikator strumienia (`G-...`) jako `GA_ACCOUNT_ID` w `.env`, potem `make up` i `make init`. Pusty wyłącza analitykę. Lokalnie używamy właściwości testowej, żeby nie zaśmiecać danych sklepu z klastra.
 - **Na klastrze**: `GA_ACCOUNT_ID` w `.env.stack` ([docs/stack.md](docs/stack.md)).
 - **DebugView**: motyw nadpisuje [szablon modułu](shop/themes/gitara/modules/ps_googleanalytics/views/templates/hook/ps_googleanalytics.tpl), bo oryginał ma `'debug_mode': false`, a tego parametru nie może być wcale. Tryb debugowania włącza Tag Assistant.
+- **Zgoda na cookies**: przy ręcznym ruchu i na pokazie najpierw kliknij „Akceptuję”. Bez zgody zakupy mogą nie pojawić się w raportach. Po kilku zamówieniach sprawdź raport standardowy, nie tylko DebugView.
 
 # Scraper
 Scraper zbierający produkty z oryginalnego sklepu znajduje się w katalogu [`scraper/`](scraper/) i działa niezależnie od kontenerów (wymaga Pythona).
