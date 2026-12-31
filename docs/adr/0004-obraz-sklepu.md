@@ -76,8 +76,9 @@ Obrazy bazowe są przypięte przez `@sha256:...`, bo ten sam tag może z czasem 
 | `DB_NAME`, `DB_USER` | nazwa bazy i użytkownik |
 | `PS_DOMAIN` | domena sklepu, z portem, jeśli jest inny niż 443 |
 | `PS_ENABLE_SSL` | `1` włącza HTTPS |
+| `GA_ACCOUNT_ID` | identyfikator strumienia GA4, opcjonalny, stosowany przy każdym starcie |
 
-Nie ma ich w `.env.example`, bo ten plik dotyczy lokalnego `deploy/compose.yaml`.
+Oprócz `GA_ACCOUNT_ID` nie ma ich w `.env.example`, bo ten plik dotyczy lokalnego `deploy/compose.yaml`.
 
 Sekrety kontener czyta z `/run/secrets/<nazwa>`. Nazwy w kontenerze są stałe, a sekret z prefiksem stacku i numerem wersji wskazuje się w pliku stacku (`source` i `target`).
 
@@ -108,7 +109,7 @@ W powłoce kontenera, z hasłem wpisanym z klawiatury, żeby nie zostało w hist
 ```bash
 read -rs ADMIN_PASSWD; export ADMIN_PASSWD ADMIN_MAIL=<adres>
 runuser -g www-data -u www-data -- bash -euc 'php /opt/dane/dopasuj.php
-for s in theme locale taxes payments carriers mail cookies omnibus cms uklad slides; do php /opt/prestashop-config/$s.php; done'
+for s in theme locale taxes payments carriers mail cookies omnibus analityka cms uklad slides; do php /opt/prestashop-config/$s.php; done'
 ```
 
 Potem trzeba wymienić **wszystkie** kontenery sklepu na nowe, także ten, w którym działały skrypty. Każdy ma własny `var/cache`, więc pozostałe repliki nadal pokazywałyby stare menu i slajdy demo. Nowy kontener startuje z pustym cache. Na klastrze robi to człowiek. Klaster jest wspólny, więc wpisujemy pełną nazwę naszej usługi, bez zmiennej, i sprawdzamy ją przed uruchomieniem (`<NR>` to numer z przydzielonej nazwy stacku):

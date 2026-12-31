@@ -147,8 +147,8 @@ docker kill "$P-sklep1" >/dev/null
 echo "OK, zabity w trakcie pobierania zdjęć"
 
 uruchom sklep1
+# Bez czekania: archiwum może mieć już wszystkie miniatury i ten etap trwa wtedy chwilę
 czekaj_na_log sklep1 "Uzupełniam brakujące"
-sleep 5
 docker kill "$P-sklep1" >/dev/null
 [ "$(stan)" = "w toku" ] || blad "po zabiciu kontenera stan to nie: w toku"
 echo "OK, zabity w trakcie miniatur, gotowych: $(miniatury)"
@@ -156,7 +156,6 @@ echo "OK, zabity w trakcie miniatur, gotowych: $(miniatury)"
 # Po awarii węzła baza nie wie, że kontener zniknął, a jego połączenie nadal trzyma blokadę
 uruchom zawieszony
 czekaj_na_log zawieszony "Uzupełniam brakujące"
-sleep 2
 docker pause "$P-zawieszony" >/dev/null
 gotowe=$(miniatury)
 echo "OK, zawieszony w trakcie miniatur, gotowych: $gotowe"
@@ -205,10 +204,11 @@ czekaj_na_sklep sklep1
 bez_zmian "drugie uruchomienie"
 [ "$(na_strone)" = 12 ] || blad "zwykły restart nadpisał ustawienie z panelu"
 
-# Nowy obraz ma inną wersję konfiguracji
+# Nowy obraz ma inną wersję konfiguracji. Zły identyfikator GA4 nie może jej przerwać.
 zapytaj "UPDATE inicjalizacja_sklepu SET konfiguracja = 'starsza'"
-uruchom sklep1
+uruchom sklep1 -e GA_ACCOUNT_ID=g-zly
 czekaj_na_sklep sklep1
+[ "$(dziennik sklep1 | grep -cF "UWAGA: ustawienie Google Analytics" || true)" = 1 ] || blad "brak ostrzeżenia o złym GA_ACCOUNT_ID"
 bez_zmian "nowa wersja konfiguracji"
 [ "$(na_strone)" = 16 ] || blad "nowa wersja konfiguracji się nie wczytała"
 
@@ -271,8 +271,9 @@ odmowa sklep1 "nie ma tabel sklepu"
     || blad "cudza baza się zmieniła"
 
 # Jedno zdjęcie zginęło po rozpakowaniu. Sklep bez niego jest lepszy niż kontener, który nigdy nie wstanie.
+# Zdjęcia produktów mają w nazwie numer. Pliki takie jak pl.jpg to obrazki zastępcze PrestaShop.
 docker run --rm -v "$P-p:/p" --entrypoint sh "$SKLEP_IMAGE" -c 'mv /p/.zdjecia /p/.zdjecia-archiwum
-    mv "$(find /p -name "*.jpg" ! -name "*-*" | head -n 1)" /p/zgubione'
+    mv "$(find /p -name "[0-9]*.jpg" ! -name "*-*" | head -n 1)" /p/zgubione'
 zapytaj "UPDATE inicjalizacja_sklepu SET stan = 'w toku'"
 uruchom sklep1
 czekaj_na_sklep sklep1

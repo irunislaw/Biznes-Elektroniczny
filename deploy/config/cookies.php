@@ -27,6 +27,7 @@ if (!Module::isInstalled($moduleName)) {
     if (!$module->registerHook(BeCookieBanner::HOOKS)) {
         throw new RuntimeException("Nie udalo sie podpiac modulu $moduleName do hookow");
     }
+    Module::upgradeModuleVersion($moduleName, $module->version);
 }
 
 echo "Informacja o cookies ($moduleName): OK\n";

@@ -40,8 +40,7 @@ for (const sklep of SKLEPY) {
     const zapisz = (strona: string) =>
       zrzut(page, path.join(KATALOG_WYNIKOW, sklep.katalog, `${szerokosc}-${strona}.jpg`));
 
-    // Nasz baner cookies zasłaniałby dół strony, a w źródle go nie ma: zgoda jak po kliknięciu „Akceptuję”.
-    await context.addCookies([{ name: 'be_cookie_consent', value: '1', url: sklep.adres }]);
+    await context.addCookies([{ name: 'be_cookie_consent', value: 'denied', url: sklep.adres }]);
 
     await test.step('Strona główna', async () => {
       await page.goto(sklep.adres + '/', { waitUntil: 'domcontentloaded' });
